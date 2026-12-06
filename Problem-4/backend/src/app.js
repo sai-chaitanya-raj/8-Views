@@ -1,3 +1,4 @@
+require('dotenv').config();
 const cors = require('cors');
 const notFound = require('./middleware/notFound.middleware');
 const errorHandler = require('./middleware/error.middleware');

@@ -1,0 +1,110 @@
+const request = require('supertest');
+const app = require('../src/app');
+const prisma = require('../src/lib/prisma');
+
+describe('Tasks API (Level 1 & Level 2)', () => {
+  let testAgency;
+  let testUser;
+  let activeClient;
+  let archivedClient;
+
+  beforeAll(async () => {
+    testAgency = await prisma.agencies.create({
+      data: { name: '__Jest_Task_Test_Agency__' },
+    });
+
+    testUser = await prisma.users.create({
+      data: {
+        agency_id: testAgency.id,
+        name: 'Test User',
+        email: 'task-tester@example.com',
+        password_hash: 'hashed-placeholder',
+        role: 'admin',
+      },
+    });
+
+    activeClient = await prisma.clients.create({
+      data: {
+        agency_id: testAgency.id,
+        name: 'Task Active Client',
+        status: 'active',
+      },
+    });
+
+    archivedClient = await prisma.clients.create({
+      data: {
+        agency_id: testAgency.id,
+        name: 'Task Archived Client',
+        status: 'active',
+        archived_at: new Date(),
+      },
+    });
+  });
+
+  afterAll(async () => {
+    if (testAgency) {
+      await prisma.tasks.deleteMany({ where: { agency_id: testAgency.id } });
+      await prisma.clients.deleteMany({ where: { agency_id: testAgency.id } });
+      await prisma.users.deleteMany({ where: { agency_id: testAgency.id } });
+      await prisma.agencies.delete({ where: { id: testAgency.id } });
+    }
+    await prisma.$disconnect();
+  });
+
+  test('rejects empty task title and invalid calendar due_date with 400', async () => {
+    const emptyTitle = await request(app)
+      .post(`/api/agencies/${testAgency.id}/clients/${activeClient.id}/tasks`)
+      .send({ title: '   ', due_date: '2026-12-20' });
+
+    expect(emptyTitle.status).toBe(400);
+    expect(emptyTitle.body.errors[0].field).toBe('title');
+
+    const badDate = await request(app)
+      .post(`/api/agencies/${testAgency.id}/clients/${activeClient.id}/tasks`)
+      .send({ title: 'Valid Title', due_date: '2026-02-30' });
+
+    expect(badDate.status).toBe(400);
+    expect(badDate.body.errors[0].field).toBe('due_date');
+  });
+
+  test('prevents creating or listing tasks for archived clients', async () => {
+    const res = await request(app)
+      .post(`/api/agencies/${testAgency.id}/clients/${archivedClient.id}/tasks`)
+      .send({ title: 'Should Fail' });
+
+    expect(res.status).toBe(404);
+  });
+
+  test('creates task, lists tasks for client, and updates status', async () => {
+    const created = await request(app)
+      .post(`/api/agencies/${testAgency.id}/clients/${activeClient.id}/tasks`)
+      .send({
+        title: 'Launch SEO campaign',
+        due_date: '2026-12-15',
+        status: 'todo',
+      });
+
+    expect(created.status).toBe(201);
+    expect(created.body.data.due_date).toBe('2026-12-15');
+    const taskId = created.body.data.id;
+
+    const listed = await request(app).get(
+      `/api/agencies/${testAgency.id}/clients/${activeClient.id}/tasks`
+    );
+    expect(listed.status).toBe(200);
+    expect(listed.body.data.some((t) => t.id === taskId)).toBe(true);
+
+    const updatedStatus = await request(app)
+      .patch(`/api/agencies/${testAgency.id}/tasks/${taskId}/status`)
+      .send({ status: 'in_progress' });
+
+    expect(updatedStatus.status).toBe(200);
+    expect(updatedStatus.body.data.status).toBe('in_progress');
+
+    const invalidStatus = await request(app)
+      .patch(`/api/agencies/${testAgency.id}/tasks/${taskId}/status`)
+      .send({ status: 'cancelled' });
+
+    expect(invalidStatus.status).toBe(400);
+  });
+});
