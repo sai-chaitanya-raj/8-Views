@@ -1,0 +1,90 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+model agencies {
+  id         BigInt    @id @default(autoincrement())
+  name       String    @db.VarChar(150)
+  created_at DateTime  @default(now()) @db.Timestamptz(6)
+  clients    clients[]
+  users      users[]
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model clients {
+  id          BigInt    @id @default(autoincrement())
+  agency_id   BigInt
+  name        String    @db.VarChar(150)
+  email       String?   @db.VarChar(255)
+  phone       String?   @db.VarChar(20)
+  status      String    @default("active") @db.VarChar(20)
+  archived_at DateTime? @db.Timestamptz(6)
+  created_at  DateTime  @default(now()) @db.Timestamptz(6)
+  updated_at  DateTime  @default(now()) @db.Timestamptz(6)
+  agencies    agencies  @relation(fields: [agency_id], references: [id], onUpdate: NoAction, map: "fk_clients_agency")
+  tasks       tasks[]
+
+  @@unique([id, agency_id], map: "uq_clients_id_agency")
+  @@index([agency_id, status], map: "idx_clients_agency_status")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model task_dependencies {
+  task_id                                                     BigInt
+  depends_on_task_id                                          BigInt
+  agency_id                                                   BigInt
+  created_at                                                  DateTime @default(now()) @db.Timestamptz(6)
+  tasks_task_dependencies_depends_on_task_id_agency_idTotasks tasks    @relation("task_dependencies_depends_on_task_id_agency_idTotasks", fields: [depends_on_task_id, agency_id], references: [id, agency_id], onDelete: Cascade, onUpdate: NoAction, map: "fk_dependency_parent")
+  tasks_task_dependencies_task_id_agency_idTotasks            tasks    @relation("task_dependencies_task_id_agency_idTotasks", fields: [task_id, agency_id], references: [id, agency_id], onDelete: Cascade, onUpdate: NoAction, map: "fk_dependency_task")
+
+  @@id([task_id, depends_on_task_id])
+  @@index([depends_on_task_id, agency_id], map: "idx_dependencies_parent")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model tasks {
+  id                                                                      BigInt              @id @default(autoincrement())
+  agency_id                                                               BigInt
+  client_id                                                               BigInt
+  assigned_to                                                             BigInt?
+  created_by                                                              BigInt
+  title                                                                   String              @db.VarChar(200)
+  description                                                             String?
+  due_date                                                                DateTime?           @db.Date
+  status                                                                  String              @default("todo") @db.VarChar(20)
+  created_at                                                              DateTime            @default(now()) @db.Timestamptz(6)
+  updated_at                                                              DateTime            @default(now()) @db.Timestamptz(6)
+  task_dependencies_task_dependencies_depends_on_task_id_agency_idTotasks task_dependencies[] @relation("task_dependencies_depends_on_task_id_agency_idTotasks")
+  task_dependencies_task_dependencies_task_id_agency_idTotasks            task_dependencies[] @relation("task_dependencies_task_id_agency_idTotasks")
+  users_tasks_assigned_to_agency_idTousers                                users?              @relation("tasks_assigned_to_agency_idTousers", fields: [assigned_to, agency_id], references: [id, agency_id], onUpdate: NoAction, map: "fk_tasks_assigned_user")
+  clients                                                                 clients             @relation(fields: [client_id, agency_id], references: [id, agency_id], onUpdate: NoAction, map: "fk_tasks_client")
+  users_tasks_created_by_agency_idTousers                                 users               @relation("tasks_created_by_agency_idTousers", fields: [created_by, agency_id], references: [id, agency_id], onUpdate: NoAction, map: "fk_tasks_created_user")
+
+  @@unique([id, agency_id], map: "uq_tasks_id_agency")
+  @@index([agency_id, client_id], map: "idx_tasks_agency_client")
+  @@index([agency_id, status], map: "idx_tasks_agency_status")
+  @@index([assigned_to], map: "idx_tasks_assigned_to")
+  @@index([agency_id, due_date], map: "idx_tasks_due_date")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model users {
+  id                                       BigInt   @id @default(autoincrement())
+  agency_id                                BigInt
+  name                                     String   @db.VarChar(150)
+  email                                    String   @db.VarChar(255)
+  password_hash                            String
+  role                                     String   @default("member") @db.VarChar(20)
+  created_at                               DateTime @default(now()) @db.Timestamptz(6)
+  tasks_tasks_assigned_to_agency_idTousers tasks[]  @relation("tasks_assigned_to_agency_idTousers")
+  tasks_tasks_created_by_agency_idTousers  tasks[]  @relation("tasks_created_by_agency_idTousers")
+  agencies                                 agencies @relation(fields: [agency_id], references: [id], onUpdate: NoAction, map: "fk_users_agency")
+
+  @@unique([agency_id, email], map: "uq_users_agency_email")
+  @@unique([id, agency_id], map: "uq_users_id_agency")
+  @@index([agency_id], map: "idx_users_agency")
+}
