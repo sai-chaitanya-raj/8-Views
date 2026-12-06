@@ -1,20 +1,23 @@
 
 const clientService = require('../services/client.service');
+const { parseId } = require('../utils/parseId');
+
+const serializeClient = (client) => ({
+  ...client,
+  id: client.id.toString(),
+  agency_id: client.agency_id.toString(),
+});
 
 const getClients = async (req, res, next) => {
   try {
-    const agencyId = BigInt(req.params.agencyId);
+    const agencyId = parseId(req.params.agencyId, 'agencyId');
 
     const clients = await clientService.getClients(agencyId);
 
     res.status(200).json({
       success: true,
       count: clients.length,
-      data: clients.map((client) => ({
-        ...client,
-        id: client.id.toString(),
-        agency_id: client.agency_id.toString(),
-      })),
+      data: clients.map(serializeClient),
     });
   } catch (error) {
     next(error);
@@ -23,7 +26,7 @@ const getClients = async (req, res, next) => {
 
 const createClient = async (req, res, next) => {
   try {
-    const agencyId = BigInt(req.params.agencyId);
+    const agencyId = parseId(req.params.agencyId, 'agencyId');
 
     const client = await clientService.createClient(
       agencyId,
@@ -33,11 +36,7 @@ const createClient = async (req, res, next) => {
     res.status(201).json({
       success: true,
       message: 'Client created successfully',
-      data: {
-        ...client,
-        id: client.id.toString(),
-        agency_id: client.agency_id.toString(),
-      },
+      data: serializeClient(client),
     });
   } catch (error) {
     next(error);
