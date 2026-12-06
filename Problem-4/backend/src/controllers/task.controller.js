@@ -167,6 +167,29 @@ const removeTaskDependency = async (req, res, next) => {
   }
 };
 
+const getOverdueTasks = async (req, res, next) => {
+  try {
+    const agencyId = req.user.agencyId;
+    const tasks = await taskService.getOverdueTasks(agencyId);
+
+    res.status(200).json({
+      success: true,
+      count: tasks.length,
+      data: tasks.map(({ daysOverdue, client, ...task }) => ({
+        ...serializeTask(task),
+        days_overdue: daysOverdue,
+        client: {
+          id: client.id.toString(),
+          name: client.name,
+          status: client.status,
+        },
+      })),
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
 module.exports = {
   getTasksByClient,
   createTask,
@@ -175,4 +198,5 @@ module.exports = {
   getTaskDependencies,
   addTaskDependency,
   removeTaskDependency,
+  getOverdueTasks,
 };

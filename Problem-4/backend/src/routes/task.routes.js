@@ -9,6 +9,7 @@ const {
   getTaskDependencies,
   addTaskDependency,
   removeTaskDependency,
+  getOverdueTasks,
 } = require('../controllers/task.controller');
 
 const authenticate = require('../middleware/auth.middleware');
@@ -22,6 +23,9 @@ const {
 } = require('../validations/task.validation');
 
 router.use(authenticate);
+
+// Overdue tasks dashboard for authenticated agency
+router.get('/tasks/overdue', getOverdueTasks);
 
 // GET all tasks for a client belonging to authenticated agency
 router.get('/clients/:clientId/tasks', getTasksByClient);

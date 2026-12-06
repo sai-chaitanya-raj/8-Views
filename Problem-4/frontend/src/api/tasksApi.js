@@ -30,3 +30,7 @@ export function removeTaskDependency(taskId, dependsOnTaskId) {
     method: 'DELETE',
   });
 }
+
+export function fetchOverdueTasks() {
+  return apiRequest('/tasks/overdue');
+}

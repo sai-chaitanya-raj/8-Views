@@ -343,6 +343,47 @@ const removeTaskDependency = async (agencyId, taskId, dependsOnTaskId) => {
   return getTaskDependencies(agencyId, taskId);
 };
 
+const getOverdueTasks = async (agencyId) => {
+  const now = new Date();
+  const todayUtc = new Date(
+    Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate())
+  );
+
+  const overdueTasks = await prisma.tasks.findMany({
+    where: {
+      agency_id: agencyId,
+      status: { not: 'done' },
+      due_date: { lt: todayUtc },
+      clients: {
+        archived_at: null,
+      },
+    },
+    include: {
+      clients: {
+        select: {
+          id: true,
+          name: true,
+          status: true,
+        },
+      },
+    },
+    orderBy: [{ due_date: 'asc' }, { id: 'asc' }],
+  });
+
+  return overdueTasks.map(({ clients, ...task }) => {
+    const dueMs = task.due_date.getTime();
+    const daysOverdue = Math.max(
+      1,
+      Math.floor((todayUtc.getTime() - dueMs) / (1000 * 60 * 60 * 24))
+    );
+    return {
+      ...task,
+      daysOverdue,
+      client: clients,
+    };
+  });
+};
+
 module.exports = {
   getTasksByClient,
   createTask,
@@ -352,4 +393,5 @@ module.exports = {
   getTaskDependencies,
   addTaskDependency,
   removeTaskDependency,
+  getOverdueTasks,
 };

@@ -9,18 +9,21 @@ import { fetchCurrentUser } from './api/authApi';
 import AuthPage from './components/AuthPage';
 import ClientsPage from './components/ClientsPage';
 import ClientTasksView from './components/ClientTasksView';
+import OverdueDashboard from './components/OverdueDashboard';
 
 export default function App() {
   const [user, setUser] = useState(null);
   const [checkingAuth, setCheckingAuth] = useState(() =>
     Boolean(getStoredToken())
   );
+  const [activeTab, setActiveTab] = useState('clients');
   const [selectedClient, setSelectedClient] = useState(null);
 
   const handleLogout = useCallback(() => {
     setStoredToken(null);
     setUser(null);
     setSelectedClient(null);
+    setActiveTab('clients');
   }, []);
 
   useEffect(() => {
@@ -52,6 +55,7 @@ export default function App() {
     setStoredToken(token);
     setUser(authenticatedUser);
     setSelectedClient(null);
+    setActiveTab('clients');
   };
 
   if (checkingAuth) {
@@ -68,7 +72,41 @@ export default function App() {
     <div className="app-shell">
       <header className="app-header">
         <div className="header-inner">
-          <span className="brand">Client Task Tracker</span>
+          <div className="header-left">
+            <span className="brand">Client Task Tracker</span>
+            {user && (
+              <nav className="nav-tabs" aria-label="Primary navigation">
+                <button
+                  type="button"
+                  className={
+                    activeTab === 'clients' && !selectedClient
+                      ? 'nav-tab active'
+                      : 'nav-tab'
+                  }
+                  onClick={() => {
+                    setActiveTab('clients');
+                    setSelectedClient(null);
+                  }}
+                >
+                  Clients
+                </button>
+                <button
+                  type="button"
+                  className={
+                    activeTab === 'overdue' && !selectedClient
+                      ? 'nav-tab active'
+                      : 'nav-tab'
+                  }
+                  onClick={() => {
+                    setActiveTab('overdue');
+                    setSelectedClient(null);
+                  }}
+                >
+                  Overdue Tasks
+                </button>
+              </nav>
+            )}
+          </div>
           {user && (
             <div className="header-user">
               <span className="agency-pill">
@@ -94,6 +132,8 @@ export default function App() {
             client={selectedClient}
             onBack={() => setSelectedClient(null)}
           />
+        ) : activeTab === 'overdue' ? (
+          <OverdueDashboard onSelectClient={setSelectedClient} />
         ) : (
           <ClientsPage onSelectClient={setSelectedClient} />
         )}
