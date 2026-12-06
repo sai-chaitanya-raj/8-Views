@@ -1,6 +1,7 @@
 const notFound = require('./middleware/notFound.middleware');
 const errorHandler = require('./middleware/error.middleware');
 const clientRoutes = require('./routes/client.routes');
+const taskRoutes = require('./routes/task.routes');
 const express = require('express');
 const app = express();
 const healthRoutes = require('./routes/health.routes');
@@ -9,6 +10,7 @@ app.use(express.urlencoded({ extended: true }));
 
 app.use('/api/health', healthRoutes);
 app.use('/api', clientRoutes);
+app.use('/api', taskRoutes);
 app.get('/', (req, res) => {
   res.status(200).json({
     success:true,
