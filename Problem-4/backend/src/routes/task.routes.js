@@ -6,6 +6,9 @@ const {
   createTask,
   updateTask,
   updateTaskStatus,
+  getTaskDependencies,
+  addTaskDependency,
+  removeTaskDependency,
 } = require('../controllers/task.controller');
 
 const authenticate = require('../middleware/auth.middleware');
@@ -15,6 +18,7 @@ const {
   createTaskSchema,
   updateTaskSchema,
   updateTaskStatusSchema,
+  addDependencySchema,
 } = require('../validations/task.validation');
 
 router.use(authenticate);
@@ -37,6 +41,18 @@ router.patch(
   '/tasks/:taskId/status',
   validate(updateTaskStatusSchema),
   updateTaskStatus
+);
+
+// Task dependencies
+router.get('/tasks/:taskId/dependencies', getTaskDependencies);
+router.post(
+  '/tasks/:taskId/dependencies',
+  validate(addDependencySchema),
+  addTaskDependency
+);
+router.delete(
+  '/tasks/:taskId/dependencies/:dependsOnTaskId',
+  removeTaskDependency
 );
 
 module.exports = router;

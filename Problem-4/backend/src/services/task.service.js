@@ -43,23 +43,89 @@ const resolveCreatorId = async (agencyId, explicitUserId) => {
   return defaultUser.id;
 };
 
+const assertPrerequisitesDone = async (agencyId, taskId, targetStatus) => {
+  if (targetStatus !== 'in_progress' && targetStatus !== 'done') {
+    return;
+  }
+
+  const dependencies = await prisma.task_dependencies.findMany({
+    where: {
+      task_id: taskId,
+      agency_id: agencyId,
+    },
+    include: {
+      tasks_task_dependencies_depends_on_task_id_agency_idTotasks: {
+        select: {
+          id: true,
+          title: true,
+          status: true,
+        },
+      },
+    },
+  });
+
+  const incomplete = dependencies
+    .map((d) => d.tasks_task_dependencies_depends_on_task_id_agency_idTotasks)
+    .filter((dep) => dep.status !== 'done');
+
+  if (incomplete.length > 0) {
+    const titles = incomplete.map((d) => `"${d.title}"`).join(', ');
+    throw createHttpError(
+      400,
+      `Cannot mark task as ${targetStatus} until prerequisite task(s) are done: ${titles}`
+    );
+  }
+};
+
+const mapTaskWithDependencies = (task) => {
+  const rawDeps =
+    task.task_dependencies_task_dependencies_task_id_agency_idTotasks || [];
+  const dependencies = rawDeps.map(
+    (d) => d.tasks_task_dependencies_depends_on_task_id_agency_idTotasks
+  );
+  const {
+    task_dependencies_task_dependencies_task_id_agency_idTotasks: _ignored,
+    ...rest
+  } = task;
+  return {
+    ...rest,
+    dependencies,
+  };
+};
+
 const getTasksByClient = async (agencyId, clientId) => {
   await findActiveClientOrThrow(agencyId, clientId);
 
-  return prisma.tasks.findMany({
+  const tasks = await prisma.tasks.findMany({
     where: {
       agency_id: agencyId,
       client_id: clientId,
     },
+    include: {
+      task_dependencies_task_dependencies_task_id_agency_idTotasks: {
+        include: {
+          tasks_task_dependencies_depends_on_task_id_agency_idTotasks: {
+            select: {
+              id: true,
+              title: true,
+              status: true,
+              due_date: true,
+            },
+          },
+        },
+      },
+    },
     orderBy: [{ due_date: 'asc' }, { created_at: 'desc' }, { id: 'desc' }],
   });
+
+  return tasks.map(mapTaskWithDependencies);
 };
 
 const createTask = async (agencyId, clientId, taskData, createdBy) => {
   await findActiveClientOrThrow(agencyId, clientId);
   const creatorId = await resolveCreatorId(agencyId, createdBy);
 
-  return prisma.tasks.create({
+  const created = await prisma.tasks.create({
     data: {
       agency_id: agencyId,
       client_id: clientId,
@@ -70,10 +136,16 @@ const createTask = async (agencyId, clientId, taskData, createdBy) => {
       status: taskData.status,
     },
   });
+
+  return { ...created, dependencies: [] };
 };
 
 const updateTask = async (agencyId, taskId, taskData) => {
   await findTaskOrThrow(agencyId, taskId);
+
+  if (taskData.status !== undefined) {
+    await assertPrerequisitesDone(agencyId, taskId, taskData.status);
+  }
 
   const data = {
     updated_at: new Date(),
@@ -88,22 +160,187 @@ const updateTask = async (agencyId, taskId, taskData) => {
   }
   if (taskData.status !== undefined) data.status = taskData.status;
 
-  return prisma.tasks.update({
+  const updated = await prisma.tasks.update({
     where: { id_agency_id: { id: taskId, agency_id: agencyId } },
     data,
+    include: {
+      task_dependencies_task_dependencies_task_id_agency_idTotasks: {
+        include: {
+          tasks_task_dependencies_depends_on_task_id_agency_idTotasks: {
+            select: {
+              id: true,
+              title: true,
+              status: true,
+              due_date: true,
+            },
+          },
+        },
+      },
+    },
   });
+
+  return mapTaskWithDependencies(updated);
 };
 
 const updateTaskStatus = async (agencyId, taskId, status) => {
   await findTaskOrThrow(agencyId, taskId);
+  await assertPrerequisitesDone(agencyId, taskId, status);
 
-  return prisma.tasks.update({
+  const updated = await prisma.tasks.update({
     where: { id_agency_id: { id: taskId, agency_id: agencyId } },
     data: {
       status,
       updated_at: new Date(),
     },
+    include: {
+      task_dependencies_task_dependencies_task_id_agency_idTotasks: {
+        include: {
+          tasks_task_dependencies_depends_on_task_id_agency_idTotasks: {
+            select: {
+              id: true,
+              title: true,
+              status: true,
+              due_date: true,
+            },
+          },
+        },
+      },
+    },
   });
+
+  return mapTaskWithDependencies(updated);
+};
+
+const getTaskDependencies = async (agencyId, taskId) => {
+  await findTaskOrThrow(agencyId, taskId);
+
+  const rows = await prisma.task_dependencies.findMany({
+    where: {
+      task_id: taskId,
+      agency_id: agencyId,
+    },
+    include: {
+      tasks_task_dependencies_depends_on_task_id_agency_idTotasks: {
+        select: {
+          id: true,
+          title: true,
+          status: true,
+          due_date: true,
+          client_id: true,
+        },
+      },
+    },
+    orderBy: { created_at: 'asc' },
+  });
+
+  return rows.map(
+    (r) => r.tasks_task_dependencies_depends_on_task_id_agency_idTotasks
+  );
+};
+
+/**
+ * Checks whether adding edge (taskId -> dependsOnTaskId) introduces a cycle
+ * by traversing outgoing dependencies from dependsOnTaskId using BFS.
+ */
+const wouldCreateCycle = async (agencyId, taskId, dependsOnTaskId) => {
+  const allEdges = await prisma.task_dependencies.findMany({
+    where: { agency_id: agencyId },
+    select: { task_id: true, depends_on_task_id: true },
+  });
+
+  const adj = new Map();
+  for (const edge of allEdges) {
+    const from = edge.task_id.toString();
+    const to = edge.depends_on_task_id.toString();
+    if (!adj.has(from)) adj.set(from, []);
+    adj.get(from).push(to);
+  }
+
+  const target = taskId.toString();
+  const queue = [dependsOnTaskId.toString()];
+  const visited = new Set();
+
+  while (queue.length > 0) {
+    const current = queue.shift();
+    if (current === target) {
+      return true;
+    }
+    if (visited.has(current)) continue;
+    visited.add(current);
+
+    const neighbors = adj.get(current) || [];
+    for (const next of neighbors) {
+      if (!visited.has(next)) {
+        queue.push(next);
+      }
+    }
+  }
+
+  return false;
+};
+
+const addTaskDependency = async (agencyId, taskId, dependsOnTaskId) => {
+  if (taskId === dependsOnTaskId) {
+    throw createHttpError(400, 'A task cannot depend on itself');
+  }
+
+  await Promise.all([
+    findTaskOrThrow(agencyId, taskId),
+    findTaskOrThrow(agencyId, dependsOnTaskId),
+  ]);
+
+  const existing = await prisma.task_dependencies.findUnique({
+    where: {
+      task_id_depends_on_task_id: {
+        task_id: taskId,
+        depends_on_task_id: dependsOnTaskId,
+      },
+    },
+  });
+
+  if (existing) {
+    throw createHttpError(400, 'This task dependency already exists');
+  }
+
+  const createsCycle = await wouldCreateCycle(
+    agencyId,
+    taskId,
+    dependsOnTaskId
+  );
+  if (createsCycle) {
+    throw createHttpError(
+      400,
+      'Dependency rejected: it would create a circular dependency loop'
+    );
+  }
+
+  await prisma.task_dependencies.create({
+    data: {
+      task_id: taskId,
+      depends_on_task_id: dependsOnTaskId,
+      agency_id: agencyId,
+    },
+  });
+
+  return getTaskDependencies(agencyId, taskId);
+};
+
+const removeTaskDependency = async (agencyId, taskId, dependsOnTaskId) => {
+  await findTaskOrThrow(agencyId, taskId);
+
+  const deleted = await prisma.task_dependencies.deleteMany({
+    where: {
+      task_id: taskId,
+      depends_on_task_id: dependsOnTaskId,
+      agency_id: agencyId,
+    },
+  });
+
+  if (deleted.count === 0) {
+    throw createHttpError(404, 'Dependency not found');
+  }
+
+  return getTaskDependencies(agencyId, taskId);
 };
 
 module.exports = {
@@ -112,4 +349,7 @@ module.exports = {
   updateTask,
   updateTaskStatus,
   findTaskOrThrow,
+  getTaskDependencies,
+  addTaskDependency,
+  removeTaskDependency,
 };

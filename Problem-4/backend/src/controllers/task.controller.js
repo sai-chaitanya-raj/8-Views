@@ -1,6 +1,14 @@
 const taskService = require('../services/task.service');
 const { parseId } = require('../utils/parseId');
 
+const serializeDependency = (dep) => ({
+  id: dep.id.toString(),
+  title: dep.title,
+  status: dep.status,
+  due_date: dep.due_date ? dep.due_date.toISOString().slice(0, 10) : null,
+  ...(dep.client_id !== undefined && { client_id: dep.client_id.toString() }),
+});
+
 const serializeTask = (task) => ({
   ...task,
   id: task.id.toString(),
@@ -9,6 +17,9 @@ const serializeTask = (task) => ({
   created_by: task.created_by.toString(),
   assigned_to: task.assigned_to ? task.assigned_to.toString() : null,
   due_date: task.due_date ? task.due_date.toISOString().slice(0, 10) : null,
+  dependencies: Array.isArray(task.dependencies)
+    ? task.dependencies.map(serializeDependency)
+    : [],
 });
 
 const getTasksByClient = async (req, res, next) => {
@@ -89,9 +100,79 @@ const updateTaskStatus = async (req, res, next) => {
   }
 };
 
+const getTaskDependencies = async (req, res, next) => {
+  try {
+    const agencyId = req.user.agencyId;
+    const taskId = parseId(req.params.taskId, 'taskId');
+
+    const dependencies = await taskService.getTaskDependencies(agencyId, taskId);
+
+    res.status(200).json({
+      success: true,
+      count: dependencies.length,
+      data: dependencies.map(serializeDependency),
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+const addTaskDependency = async (req, res, next) => {
+  try {
+    const agencyId = req.user.agencyId;
+    const taskId = parseId(req.params.taskId, 'taskId');
+    const dependsOnTaskId = parseId(
+      req.body.depends_on_task_id,
+      'depends_on_task_id'
+    );
+
+    const dependencies = await taskService.addTaskDependency(
+      agencyId,
+      taskId,
+      dependsOnTaskId
+    );
+
+    res.status(201).json({
+      success: true,
+      message: 'Dependency added successfully',
+      data: dependencies.map(serializeDependency),
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+const removeTaskDependency = async (req, res, next) => {
+  try {
+    const agencyId = req.user.agencyId;
+    const taskId = parseId(req.params.taskId, 'taskId');
+    const dependsOnTaskId = parseId(
+      req.params.dependsOnTaskId,
+      'dependsOnTaskId'
+    );
+
+    const dependencies = await taskService.removeTaskDependency(
+      agencyId,
+      taskId,
+      dependsOnTaskId
+    );
+
+    res.status(200).json({
+      success: true,
+      message: 'Dependency removed successfully',
+      data: dependencies.map(serializeDependency),
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
 module.exports = {
   getTasksByClient,
   createTask,
   updateTask,
   updateTaskStatus,
+  getTaskDependencies,
+  addTaskDependency,
+  removeTaskDependency,
 };

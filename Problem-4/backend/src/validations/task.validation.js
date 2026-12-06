@@ -75,9 +75,19 @@ const updateTaskStatusSchema = z.object({
   }),
 });
 
+const addDependencySchema = z.object({
+  depends_on_task_id: z
+    .union([
+      z.string().trim().regex(/^[1-9]\d*$/, 'depends_on_task_id must be a positive integer'),
+      z.number().int().positive(),
+    ])
+    .transform((val) => String(val)),
+});
+
 module.exports = {
   createTaskSchema,
   updateTaskSchema,
   updateTaskStatusSchema,
+  addDependencySchema,
   isValidIsoDate,
 };
