@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import './App.css';
 import ClientsPage from './components/ClientsPage';
+import ClientTasksView from './components/ClientTasksView';
 
 export default function App() {
   const [selectedClient, setSelectedClient] = useState(null);
@@ -14,15 +15,10 @@ export default function App() {
       </header>
       <main className="app-main">
         {selectedClient ? (
-          <div>
-            <button
-              type="button"
-              className="btn-secondary"
-              onClick={() => setSelectedClient(null)}
-            >
-              ← Back to Clients
-            </button>
-          </div>
+          <ClientTasksView
+            client={selectedClient}
+            onBack={() => setSelectedClient(null)}
+          />
         ) : (
           <ClientsPage onSelectClient={setSelectedClient} />
         )}
