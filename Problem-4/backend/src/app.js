@@ -1,3 +1,5 @@
+const notFound = require('./middleware/notFound.middleware');
+const errorHandler = require('./middleware/error.middleware');
 const express = require('express');
 const app = express();
 const healthRoutes = require('./routes/health.routes');
@@ -11,4 +13,6 @@ app.get('/', (req, res) => {
     message: 'Welcome to Client Task Tracker API',
   });
 });
+app.use(notFound);
+app.use(errorHandler);
 module.exports = app;
