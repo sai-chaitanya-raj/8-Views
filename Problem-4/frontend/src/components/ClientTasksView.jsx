@@ -3,6 +3,8 @@ import {
   fetchClientTasks,
   createTask,
   updateTaskStatus,
+  addTaskDependency,
+  removeTaskDependency,
 } from '../api/tasksApi';
 
 const STATUS_LABELS = {
@@ -21,6 +23,8 @@ export default function ClientTasksView({ client, onBack }) {
   const [creating, setCreating] = useState(false);
   const [createError, setCreateError] = useState('');
   const [updatingId, setUpdatingId] = useState(null);
+  const [depSelections, setDepSelections] = useState({});
+  const [depBusyTaskId, setDepBusyTaskId] = useState(null);
 
   const loadTasks = useCallback(async () => {
     setLoading(true);
@@ -66,12 +70,55 @@ export default function ClientTasksView({ client, onBack }) {
       const response = await updateTaskStatus(taskId, nextStatus);
       const updatedTask = response.data;
       setTasks((prev) =>
-        prev.map((t) => (t.id === taskId ? updatedTask : t))
+        prev.map((t) => {
+          if (t.id === taskId) {
+            return updatedTask;
+          }
+          // Keep dependency status badges in sync across other tasks
+          if (Array.isArray(t.dependencies) && t.dependencies.length > 0) {
+            return {
+              ...t,
+              dependencies: t.dependencies.map((d) =>
+                d.id === taskId ? { ...d, status: updatedTask.status } : d
+              ),
+            };
+          }
+          return t;
+        })
       );
     } catch (err) {
       setError(err.message || 'Failed to update task status.');
     } finally {
       setUpdatingId(null);
+    }
+  };
+
+  const handleAddDependency = async (taskId) => {
+    const dependsOnTaskId = depSelections[taskId];
+    if (!dependsOnTaskId) return;
+    setDepBusyTaskId(taskId);
+    setError('');
+    try {
+      await addTaskDependency(taskId, dependsOnTaskId);
+      setDepSelections((prev) => ({ ...prev, [taskId]: '' }));
+      await loadTasks();
+    } catch (err) {
+      setError(err.message || 'Failed to add dependency.');
+    } finally {
+      setDepBusyTaskId(null);
+    }
+  };
+
+  const handleRemoveDependency = async (taskId, dependsOnTaskId) => {
+    setDepBusyTaskId(taskId);
+    setError('');
+    try {
+      await removeTaskDependency(taskId, dependsOnTaskId);
+      await loadTasks();
+    } catch (err) {
+      setError(err.message || 'Failed to remove dependency.');
+    } finally {
+      setDepBusyTaskId(null);
     }
   };
 
@@ -93,7 +140,7 @@ export default function ClientTasksView({ client, onBack }) {
               {client.status}
             </span>
           </div>
-          <p className="subtitle">Manage tasks for {client.name}.</p>
+          <p className="subtitle">Manage tasks and prerequisites for {client.name}.</p>
         </div>
       </div>
 
@@ -133,7 +180,7 @@ export default function ClientTasksView({ client, onBack }) {
         <div className="alert alert-error" role="alert">
           <span>{error}</span>
           <button type="button" className="btn-secondary" onClick={loadTasks}>
-            Retry
+            Refresh
           </button>
         </div>
       )}
@@ -148,37 +195,112 @@ export default function ClientTasksView({ client, onBack }) {
         </div>
       ) : (
         <div className="card-list">
-          {tasks.map((task) => (
-            <div key={task.id} className="task-card">
-              <div className="task-info">
-                <div className="client-title-row">
-                  <h3>{task.title}</h3>
-                  <span className={`badge badge-${task.status}`}>
-                    {STATUS_LABELS[task.status] || task.status}
-                  </span>
-                </div>
-                <div className="task-meta">
-                  <span>
-                    Due: {task.due_date ? task.due_date : 'No due date'}
-                  </span>
-                </div>
-              </div>
+          {tasks.map((task) => {
+            const currentDepIds = new Set(
+              (task.dependencies || []).map((d) => d.id)
+            );
+            const availablePrereqs = tasks.filter(
+              (other) => other.id !== task.id && !currentDepIds.has(other.id)
+            );
 
-              <div className="card-actions">
-                <select
-                  className="status-select"
-                  value={task.status}
-                  disabled={updatingId === task.id}
-                  onChange={(e) => handleStatusChange(task.id, e.target.value)}
-                  aria-label={`Status for ${task.title}`}
-                >
-                  <option value="todo">To Do</option>
-                  <option value="in_progress">In Progress</option>
-                  <option value="done">Done</option>
-                </select>
+            return (
+              <div key={task.id} className="task-card task-card-vertical">
+                <div className="task-top-row">
+                  <div className="task-info">
+                    <div className="client-title-row">
+                      <h3>{task.title}</h3>
+                      <span className={`badge badge-${task.status}`}>
+                        {STATUS_LABELS[task.status] || task.status}
+                      </span>
+                    </div>
+                    <div className="task-meta">
+                      <span>
+                        Due: {task.due_date ? task.due_date : 'No due date'}
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="card-actions">
+                    <select
+                      className="status-select"
+                      value={task.status}
+                      disabled={updatingId === task.id}
+                      onChange={(e) =>
+                        handleStatusChange(task.id, e.target.value)
+                      }
+                      aria-label={`Status for ${task.title}`}
+                    >
+                      <option value="todo">To Do</option>
+                      <option value="in_progress">In Progress</option>
+                      <option value="done">Done</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div className="task-deps-row">
+                  <span className="deps-label">Depends on:</span>
+                  {task.dependencies && task.dependencies.length > 0 ? (
+                    <div className="deps-chips">
+                      {task.dependencies.map((dep) => (
+                        <span
+                          key={dep.id}
+                          className={`dep-chip dep-chip-${dep.status}`}
+                        >
+                          {dep.title} ({STATUS_LABELS[dep.status] || dep.status})
+                          <button
+                            type="button"
+                            className="dep-remove-btn"
+                            title="Remove dependency"
+                            disabled={depBusyTaskId === task.id}
+                            onClick={() =>
+                              handleRemoveDependency(task.id, dep.id)
+                            }
+                          >
+                            ×
+                          </button>
+                        </span>
+                      ))}
+                    </div>
+                  ) : (
+                    <span className="muted">None</span>
+                  )}
+
+                  {availablePrereqs.length > 0 && (
+                    <div className="dep-add-controls">
+                      <select
+                        className="dep-select"
+                        value={depSelections[task.id] || ''}
+                        onChange={(e) =>
+                          setDepSelections((prev) => ({
+                            ...prev,
+                            [task.id]: e.target.value,
+                          }))
+                        }
+                        aria-label={`Add prerequisite for ${task.title}`}
+                      >
+                        <option value="">+ Add prerequisite...</option>
+                        {availablePrereqs.map((other) => (
+                          <option key={other.id} value={other.id}>
+                            {other.title}
+                          </option>
+                        ))}
+                      </select>
+                      <button
+                        type="button"
+                        className="btn-secondary btn-sm"
+                        disabled={
+                          !depSelections[task.id] || depBusyTaskId === task.id
+                        }
+                        onClick={() => handleAddDependency(task.id)}
+                      >
+                        Link
+                      </button>
+                    </div>
+                  )}
+                </div>
               </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       )}
     </section>

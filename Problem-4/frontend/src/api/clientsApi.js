@@ -1,4 +1,4 @@
-import { apiRequest, DEFAULT_AGENCY_ID } from './apiClient';
+import { apiRequest } from './apiClient';
 
 export function fetchClients({
   search = '',
@@ -11,29 +11,25 @@ export function fetchClients({
   if (status) params.set('status', status);
   params.set('page', String(page));
   params.set('limit', String(limit));
-  const query = params.toString();
-  return apiRequest(`/agencies/${DEFAULT_AGENCY_ID}/clients?${query}`);
+  return apiRequest(`/clients?${params.toString()}`);
 }
 
 export function createClient(payload) {
-  return apiRequest(`/agencies/${DEFAULT_AGENCY_ID}/clients`, {
+  return apiRequest('/clients', {
     method: 'POST',
     body: JSON.stringify(payload),
   });
 }
 
 export function updateClient(clientId, payload) {
-  return apiRequest(`/agencies/${DEFAULT_AGENCY_ID}/clients/${clientId}`, {
+  return apiRequest(`/clients/${clientId}`, {
     method: 'PATCH',
     body: JSON.stringify(payload),
   });
 }
 
 export function archiveClient(clientId) {
-  return apiRequest(
-    `/agencies/${DEFAULT_AGENCY_ID}/clients/${clientId}/archive`,
-    {
-      method: 'PATCH',
-    }
-  );
+  return apiRequest(`/clients/${clientId}/archive`, {
+    method: 'PATCH',
+  });
 }

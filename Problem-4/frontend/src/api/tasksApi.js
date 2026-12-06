@@ -1,24 +1,32 @@
-import { apiRequest, DEFAULT_AGENCY_ID } from './apiClient';
+import { apiRequest } from './apiClient';
 
 export function fetchClientTasks(clientId) {
-  return apiRequest(
-    `/agencies/${DEFAULT_AGENCY_ID}/clients/${clientId}/tasks`
-  );
+  return apiRequest(`/clients/${clientId}/tasks`);
 }
 
 export function createTask(clientId, payload) {
-  return apiRequest(
-    `/agencies/${DEFAULT_AGENCY_ID}/clients/${clientId}/tasks`,
-    {
-      method: 'POST',
-      body: JSON.stringify(payload),
-    }
-  );
+  return apiRequest(`/clients/${clientId}/tasks`, {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
 }
 
 export function updateTaskStatus(taskId, status) {
-  return apiRequest(`/agencies/${DEFAULT_AGENCY_ID}/tasks/${taskId}/status`, {
+  return apiRequest(`/tasks/${taskId}/status`, {
     method: 'PATCH',
     body: JSON.stringify({ status }),
+  });
+}
+
+export function addTaskDependency(taskId, dependsOnTaskId) {
+  return apiRequest(`/tasks/${taskId}/dependencies`, {
+    method: 'POST',
+    body: JSON.stringify({ depends_on_task_id: dependsOnTaskId }),
+  });
+}
+
+export function removeTaskDependency(taskId, dependsOnTaskId) {
+  return apiRequest(`/tasks/${taskId}/dependencies/${dependsOnTaskId}`, {
+    method: 'DELETE',
   });
 }
