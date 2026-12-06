@@ -14,10 +14,15 @@ const validate = require('../middleware/validate.middleware');
 const {
   createClientSchema,
   updateClientSchema,
+  listClientsQuerySchema,
 } = require('../validations/client.validation');
 
-// GET all active clients (supports ?search= and ?status=)
-router.get('/agencies/:agencyId/clients', getClients);
+// GET all active clients (supports ?search=, ?status=, ?page=, ?limit=)
+router.get(
+  '/agencies/:agencyId/clients',
+  validate(listClientsQuerySchema, 'query'),
+  getClients
+);
 
 // GET single active client
 router.get('/agencies/:agencyId/clients/:clientId', getClientById);

@@ -1,6 +1,6 @@
 
 const clientService = require('../services/client.service');
-const { createHttpError, parseId } = require('../utils/parseId');
+const { parseId } = require('../utils/parseId');
 
 const serializeClient = (client) => ({
   ...client,
@@ -11,22 +11,20 @@ const serializeClient = (client) => ({
 const getClients = async (req, res, next) => {
   try {
     const agencyId = parseId(req.params.agencyId, 'agencyId');
-    const search = typeof req.query.search === 'string' ? req.query.search.trim() : '';
-    const status = typeof req.query.status === 'string' ? req.query.status.trim() : '';
+    const { search, status, page, limit } = req.validatedQuery || {};
 
-    if (status && !['active', 'paused'].includes(status)) {
-      throw createHttpError(400, 'Invalid status filter: must be active or paused');
-    }
-
-    const clients = await clientService.getClients(agencyId, {
+    const result = await clientService.getClients(agencyId, {
       search: search || undefined,
       status: status || undefined,
+      page,
+      limit,
     });
 
     res.status(200).json({
       success: true,
-      count: clients.length,
-      data: clients.map(serializeClient),
+      count: result.clients.length,
+      pagination: result.pagination,
+      data: result.clients.map(serializeClient),
     });
   } catch (error) {
     next(error);

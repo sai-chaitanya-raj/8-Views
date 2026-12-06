@@ -68,7 +68,39 @@ const updateClientSchema = z
     message: 'At least one field must be provided to update',
   });
 
+const listClientsQuerySchema = z.object({
+  search: z
+    .string()
+    .trim()
+    .max(150, 'Search query cannot exceed 150 characters')
+    .optional(),
+
+  status: z
+    .enum(['active', 'paused'], {
+      message: 'Invalid status filter: must be active or paused',
+    })
+    .optional(),
+
+  page: z
+    .string()
+    .regex(/^[1-9]\d*$/, 'page must be a positive integer')
+    .transform(Number)
+    .optional()
+    .default(1),
+
+  limit: z
+    .string()
+    .regex(/^[1-9]\d*$/, 'limit must be a positive integer')
+    .transform(Number)
+    .refine((val) => val >= 1 && val <= 100, {
+      message: 'limit must be between 1 and 100',
+    })
+    .optional()
+    .default(20),
+});
+
 module.exports = {
   createClientSchema,
   updateClientSchema,
+  listClientsQuerySchema,
 };

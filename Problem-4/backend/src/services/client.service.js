@@ -18,7 +18,10 @@ const findActiveClientOrThrow = async (agencyId, clientId) => {
   return client;
 };
 
-const getClients = async (agencyId, { search, status } = {}) => {
+const getClients = async (
+  agencyId,
+  { search, status, page = 1, limit = 20 } = {}
+) => {
   const where = {
     agency_id: agencyId,
     archived_at: null,
@@ -35,10 +38,31 @@ const getClients = async (agencyId, { search, status } = {}) => {
     where.status = status;
   }
 
-  return prisma.clients.findMany({
-    where,
-    orderBy: [{ created_at: 'desc' }, { id: 'desc' }],
-  });
+  const skip = (page - 1) * limit;
+
+  const [clients, total] = await Promise.all([
+    prisma.clients.findMany({
+      where,
+      orderBy: [{ created_at: 'desc' }, { id: 'desc' }],
+      skip,
+      take: limit,
+    }),
+    prisma.clients.count({ where }),
+  ]);
+
+  const totalPages = Math.max(1, Math.ceil(total / limit));
+
+  return {
+    clients,
+    pagination: {
+      total,
+      page,
+      limit,
+      totalPages,
+      hasNext: page < totalPages,
+      hasPrev: page > 1,
+    },
+  };
 };
 
 const getClientById = async (agencyId, clientId) => {

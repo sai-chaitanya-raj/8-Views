@@ -317,6 +317,25 @@ button:disabled {
   align-items: end;
 }
 
+.pagination-bar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-top: 1.25rem;
+  gap: 1rem;
+  flex-wrap: wrap;
+}
+
+.pagination-info {
+  color: #475569;
+  font-size: 0.9rem;
+}
+
+.pagination-actions {
+  display: flex;
+  gap: 0.5rem;
+}
+
 @media (max-width: 640px) {
   .inline-form-grid {
     grid-template-columns: 1fr;

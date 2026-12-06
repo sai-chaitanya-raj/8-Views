@@ -7,11 +7,22 @@ import {
 } from '../api/clientsApi';
 import ClientFormModal from './ClientFormModal';
 
+const PAGE_SIZE = 10;
+
 export default function ClientsPage({ onSelectClient }) {
   const [clients, setClients] = useState([]);
   const [searchInput, setSearchInput] = useState('');
   const [appliedSearch, setAppliedSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
+  const [page, setPage] = useState(1);
+  const [pagination, setPagination] = useState({
+    total: 0,
+    page: 1,
+    limit: PAGE_SIZE,
+    totalPages: 1,
+    hasNext: false,
+    hasPrev: false,
+  });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
@@ -28,14 +39,19 @@ export default function ClientsPage({ onSelectClient }) {
       const response = await fetchClients({
         search: appliedSearch,
         status: statusFilter,
+        page,
+        limit: PAGE_SIZE,
       });
       setClients(response.data || []);
+      if (response.pagination) {
+        setPagination(response.pagination);
+      }
     } catch (err) {
       setError(err.message || 'Failed to load clients.');
     } finally {
       setLoading(false);
     }
-  }, [appliedSearch, statusFilter]);
+  }, [appliedSearch, statusFilter, page]);
 
   useEffect(() => {
     loadClients();
@@ -44,6 +60,7 @@ export default function ClientsPage({ onSelectClient }) {
   useEffect(() => {
     const timer = setTimeout(() => {
       setAppliedSearch(searchInput);
+      setPage(1);
     }, 250);
     return () => clearTimeout(timer);
   }, [searchInput]);
@@ -119,7 +136,10 @@ export default function ClientsPage({ onSelectClient }) {
         <select
           className="status-select"
           value={statusFilter}
-          onChange={(e) => setStatusFilter(e.target.value)}
+          onChange={(e) => {
+            setStatusFilter(e.target.value);
+            setPage(1);
+          }}
           aria-label="Filter by client status"
         >
           <option value="">All statuses</option>
@@ -222,6 +242,33 @@ export default function ClientsPage({ onSelectClient }) {
               </div>
             </div>
           ))}
+        </div>
+      )}
+
+      {!loading && clients.length > 0 && (
+        <div className="pagination-bar">
+          <span className="pagination-info">
+            Page {pagination.page} of {pagination.totalPages} ({pagination.total}{' '}
+            total)
+          </span>
+          <div className="pagination-actions">
+            <button
+              type="button"
+              className="btn-secondary"
+              disabled={!pagination.hasPrev}
+              onClick={() => setPage((p) => Math.max(1, p - 1))}
+            >
+              Previous
+            </button>
+            <button
+              type="button"
+              className="btn-secondary"
+              disabled={!pagination.hasNext}
+              onClick={() => setPage((p) => p + 1)}
+            >
+              Next
+            </button>
+          </div>
         </div>
       )}
 
