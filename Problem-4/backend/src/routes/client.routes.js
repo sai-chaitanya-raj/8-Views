@@ -9,6 +9,7 @@ const {
   archiveClient,
 } = require('../controllers/client.controller');
 
+const authenticate = require('../middleware/auth.middleware');
 const validate = require('../middleware/validate.middleware');
 
 const {
@@ -17,31 +18,21 @@ const {
   listClientsQuerySchema,
 } = require('../validations/client.validation');
 
-// GET all active clients (supports ?search=, ?status=, ?page=, ?limit=)
-router.get(
-  '/agencies/:agencyId/clients',
-  validate(listClientsQuerySchema, 'query'),
-  getClients
-);
+router.use(authenticate);
 
-// GET single active client
-router.get('/agencies/:agencyId/clients/:clientId', getClientById);
+// GET all active clients for authenticated agency
+router.get('/clients', validate(listClientsQuerySchema, 'query'), getClients);
 
-// CREATE a new client
-router.post(
-  '/agencies/:agencyId/clients',
-  validate(createClientSchema),
-  createClient
-);
+// GET single active client for authenticated agency
+router.get('/clients/:clientId', getClientById);
+
+// CREATE a new client for authenticated agency
+router.post('/clients', validate(createClientSchema), createClient);
 
 // UPDATE client details or status
-router.patch(
-  '/agencies/:agencyId/clients/:clientId',
-  validate(updateClientSchema),
-  updateClient
-);
+router.patch('/clients/:clientId', validate(updateClientSchema), updateClient);
 
 // ARCHIVE a client (soft archive, hidden from active lists)
-router.patch('/agencies/:agencyId/clients/:clientId/archive', archiveClient);
+router.patch('/clients/:clientId/archive', archiveClient);
 
 module.exports = router;

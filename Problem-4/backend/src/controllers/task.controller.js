@@ -13,7 +13,7 @@ const serializeTask = (task) => ({
 
 const getTasksByClient = async (req, res, next) => {
   try {
-    const agencyId = parseId(req.params.agencyId, 'agencyId');
+    const agencyId = req.user.agencyId;
     const clientId = parseId(req.params.clientId, 'clientId');
 
     const tasks = await taskService.getTasksByClient(agencyId, clientId);
@@ -30,9 +30,9 @@ const getTasksByClient = async (req, res, next) => {
 
 const createTask = async (req, res, next) => {
   try {
-    const agencyId = parseId(req.params.agencyId, 'agencyId');
+    const agencyId = req.user.agencyId;
     const clientId = parseId(req.params.clientId, 'clientId');
-    const createdBy = req.user ? BigInt(req.user.userId) : undefined;
+    const createdBy = req.user.userId;
 
     const task = await taskService.createTask(
       agencyId,
@@ -53,7 +53,7 @@ const createTask = async (req, res, next) => {
 
 const updateTask = async (req, res, next) => {
   try {
-    const agencyId = parseId(req.params.agencyId, 'agencyId');
+    const agencyId = req.user.agencyId;
     const taskId = parseId(req.params.taskId, 'taskId');
 
     const task = await taskService.updateTask(agencyId, taskId, req.body);
@@ -70,7 +70,7 @@ const updateTask = async (req, res, next) => {
 
 const updateTaskStatus = async (req, res, next) => {
   try {
-    const agencyId = parseId(req.params.agencyId, 'agencyId');
+    const agencyId = req.user.agencyId;
     const taskId = parseId(req.params.taskId, 'taskId');
 
     const task = await taskService.updateTaskStatus(

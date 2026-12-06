@@ -89,7 +89,7 @@ const updateTask = async (agencyId, taskId, taskData) => {
   if (taskData.status !== undefined) data.status = taskData.status;
 
   return prisma.tasks.update({
-    where: { id: taskId },
+    where: { id_agency_id: { id: taskId, agency_id: agencyId } },
     data,
   });
 };
@@ -98,7 +98,7 @@ const updateTaskStatus = async (agencyId, taskId, status) => {
   await findTaskOrThrow(agencyId, taskId);
 
   return prisma.tasks.update({
-    where: { id: taskId },
+    where: { id_agency_id: { id: taskId, agency_id: agencyId } },
     data: {
       status,
       updated_at: new Date(),

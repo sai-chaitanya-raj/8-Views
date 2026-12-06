@@ -8,6 +8,7 @@ const {
   updateTaskStatus,
 } = require('../controllers/task.controller');
 
+const authenticate = require('../middleware/auth.middleware');
 const validate = require('../middleware/validate.middleware');
 
 const {
@@ -16,26 +17,24 @@ const {
   updateTaskStatusSchema,
 } = require('../validations/task.validation');
 
-// GET all tasks for a client
-router.get('/agencies/:agencyId/clients/:clientId/tasks', getTasksByClient);
+router.use(authenticate);
 
-// CREATE a task for a client
+// GET all tasks for a client belonging to authenticated agency
+router.get('/clients/:clientId/tasks', getTasksByClient);
+
+// CREATE a task for a client belonging to authenticated agency
 router.post(
-  '/agencies/:agencyId/clients/:clientId/tasks',
+  '/clients/:clientId/tasks',
   validate(createTaskSchema),
   createTask
 );
 
 // UPDATE task details
-router.patch(
-  '/agencies/:agencyId/tasks/:taskId',
-  validate(updateTaskSchema),
-  updateTask
-);
+router.patch('/tasks/:taskId', validate(updateTaskSchema), updateTask);
 
 // UPDATE task status
 router.patch(
-  '/agencies/:agencyId/tasks/:taskId/status',
+  '/tasks/:taskId/status',
   validate(updateTaskStatusSchema),
   updateTaskStatus
 );

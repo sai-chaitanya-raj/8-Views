@@ -104,7 +104,7 @@ const updateClient = async (agencyId, clientId, clientData) => {
   if (clientData.status !== undefined) data.status = clientData.status;
 
   return prisma.clients.update({
-    where: { id: clientId },
+    where: { id_agency_id: { id: clientId, agency_id: agencyId } },
     data,
   });
 };
@@ -114,7 +114,7 @@ const archiveClient = async (agencyId, clientId) => {
 
   const now = new Date();
   return prisma.clients.update({
-    where: { id: clientId },
+    where: { id_agency_id: { id: clientId, agency_id: agencyId } },
     data: {
       archived_at: now,
       updated_at: now,

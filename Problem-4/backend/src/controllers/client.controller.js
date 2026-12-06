@@ -1,4 +1,3 @@
-
 const clientService = require('../services/client.service');
 const { parseId } = require('../utils/parseId');
 
@@ -10,7 +9,7 @@ const serializeClient = (client) => ({
 
 const getClients = async (req, res, next) => {
   try {
-    const agencyId = parseId(req.params.agencyId, 'agencyId');
+    const agencyId = req.user.agencyId;
     const { search, status, page, limit } = req.validatedQuery || {};
 
     const result = await clientService.getClients(agencyId, {
@@ -33,7 +32,7 @@ const getClients = async (req, res, next) => {
 
 const getClientById = async (req, res, next) => {
   try {
-    const agencyId = parseId(req.params.agencyId, 'agencyId');
+    const agencyId = req.user.agencyId;
     const clientId = parseId(req.params.clientId, 'clientId');
 
     const client = await clientService.getClientById(agencyId, clientId);
@@ -49,12 +48,9 @@ const getClientById = async (req, res, next) => {
 
 const createClient = async (req, res, next) => {
   try {
-    const agencyId = parseId(req.params.agencyId, 'agencyId');
+    const agencyId = req.user.agencyId;
 
-    const client = await clientService.createClient(
-      agencyId,
-      req.body
-    );
+    const client = await clientService.createClient(agencyId, req.body);
 
     res.status(201).json({
       success: true,
@@ -68,10 +64,14 @@ const createClient = async (req, res, next) => {
 
 const updateClient = async (req, res, next) => {
   try {
-    const agencyId = parseId(req.params.agencyId, 'agencyId');
+    const agencyId = req.user.agencyId;
     const clientId = parseId(req.params.clientId, 'clientId');
 
-    const client = await clientService.updateClient(agencyId, clientId, req.body);
+    const client = await clientService.updateClient(
+      agencyId,
+      clientId,
+      req.body
+    );
 
     res.status(200).json({
       success: true,
@@ -85,7 +85,7 @@ const updateClient = async (req, res, next) => {
 
 const archiveClient = async (req, res, next) => {
   try {
-    const agencyId = parseId(req.params.agencyId, 'agencyId');
+    const agencyId = req.user.agencyId;
     const clientId = parseId(req.params.clientId, 'clientId');
 
     const client = await clientService.archiveClient(agencyId, clientId);
