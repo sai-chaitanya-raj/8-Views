@@ -66,3 +66,5 @@ for (let i = 0; i < clients.length; i++) {
         console.log(result);
     }
 }
+
+// time complexity O(N square*L square)
