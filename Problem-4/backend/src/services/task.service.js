@@ -1,6 +1,6 @@
-const prisma = require('../lib/prisma');
-const { createHttpError } = require('../utils/parseId');
-const { findActiveClientOrThrow } = require('./client.service');
+import prisma from '../lib/prisma.js';
+import { createHttpError } from '../utils/parseId.js';
+import { findActiveClientOrThrow } from './client.service.js';
 
 const toUtcDateOrNull = (dateStr) => {
   if (!dateStr) return null;
@@ -238,10 +238,6 @@ const getTaskDependencies = async (agencyId, taskId) => {
   );
 };
 
-/**
- * Checks whether adding edge (taskId -> dependsOnTaskId) introduces a cycle
- * by traversing outgoing dependencies from dependsOnTaskId using BFS.
- */
 const wouldCreateCycle = async (agencyId, taskId, dependsOnTaskId) => {
   const allEdges = await prisma.task_dependencies.findMany({
     where: { agency_id: agencyId },
@@ -384,7 +380,7 @@ const getOverdueTasks = async (agencyId) => {
   });
 };
 
-module.exports = {
+export {
   getTasksByClient,
   createTask,
   updateTask,
