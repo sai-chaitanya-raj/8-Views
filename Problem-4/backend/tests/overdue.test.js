@@ -1,6 +1,7 @@
-const request = require('supertest');
-const app = require('../src/app');
-const prisma = require('../src/lib/prisma');
+import { describe, test, expect, beforeAll, afterAll } from '@jest/globals';
+import request from 'supertest';
+import app from '../src/app.js';
+import prisma from '../src/lib/prisma.js';
 
 describe('Overdue Tasks Dashboard API (Level 4)', () => {
   let tokenA;
@@ -42,25 +43,21 @@ describe('Overdue Tasks Dashboard API (Level 4)', () => {
       .set('Authorization', `Bearer ${tokenB}`)
       .send({ name: 'Agency B Client' });
 
-    // Overdue todo task (should appear)
     await request(app)
       .post(`/api/clients/${activeClientA.body.data.id}/tasks`)
       .set('Authorization', `Bearer ${tokenA}`)
       .send({ title: 'Past Due Todo', due_date: '2020-01-15', status: 'todo' });
 
-    // Overdue done task (should NOT appear)
     await request(app)
       .post(`/api/clients/${activeClientA.body.data.id}/tasks`)
       .set('Authorization', `Bearer ${tokenA}`)
       .send({ title: 'Past Due Done', due_date: '2020-01-15', status: 'done' });
 
-    // Future task (should NOT appear)
     await request(app)
       .post(`/api/clients/${activeClientA.body.data.id}/tasks`)
       .set('Authorization', `Bearer ${tokenA}`)
       .send({ title: 'Future Task', due_date: '2099-01-15', status: 'todo' });
 
-    // Task under archived client (should NOT appear once archived)
     await request(app)
       .post(`/api/clients/${archivedClientA.body.data.id}/tasks`)
       .set('Authorization', `Bearer ${tokenA}`)
@@ -69,7 +66,6 @@ describe('Overdue Tasks Dashboard API (Level 4)', () => {
       .patch(`/api/clients/${archivedClientA.body.data.id}/archive`)
       .set('Authorization', `Bearer ${tokenA}`);
 
-    // Agency B overdue task (must NOT leak to Agency A)
     await request(app)
       .post(`/api/clients/${clientB.body.data.id}/tasks`)
       .set('Authorization', `Bearer ${tokenB}`)
