@@ -1,4 +1,4 @@
-const { z } = require('zod');
+import { z } from 'zod';
 
 const registerSchema = z.object({
   agencyName: z
@@ -41,7 +41,7 @@ const loginSchema = z.object({
     .optional(),
 });
 
-module.exports = {
+export {
   registerSchema,
   loginSchema,
 };
