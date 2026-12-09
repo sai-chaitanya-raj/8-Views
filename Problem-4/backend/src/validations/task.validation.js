@@ -1,4 +1,4 @@
-const { z } = require('zod');
+import { z } from 'zod';
 
 const isValidIsoDate = (value) => {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) {
@@ -84,7 +84,7 @@ const addDependencySchema = z.object({
     .transform((val) => String(val)),
 });
 
-module.exports = {
+export {
   createTaskSchema,
   updateTaskSchema,
   updateTaskStatusSchema,
