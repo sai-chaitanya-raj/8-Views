@@ -1,8 +1,8 @@
-require("dotenv").config();
+import "dotenv/config";
 
-const { defineConfig } = require("prisma/config");
+import { defineConfig } from "prisma/config";
 
-module.exports = defineConfig({
+export default defineConfig({
   schema: "prisma/schema.prisma",
   migrations: {
     path: "prisma/migrations",
