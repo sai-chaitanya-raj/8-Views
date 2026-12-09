@@ -1,6 +1,6 @@
-const jwt = require('jsonwebtoken');
-const { createHttpError } = require('../utils/parseId');
-const { getJwtSecret } = require('../services/auth.service');
+import jwt from 'jsonwebtoken';
+import { createHttpError } from '../utils/parseId.js';
+import { getJwtSecret } from '../services/auth.service.js';
 
 const authenticate = (req, res, next) => {
   const authHeader = req.headers.authorization;
@@ -26,4 +26,4 @@ const authenticate = (req, res, next) => {
   }
 };
 
-module.exports = authenticate;
+export default authenticate;
