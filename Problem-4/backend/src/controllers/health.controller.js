@@ -7,6 +7,6 @@ const getHealth = (req, res) => {
   });
 };
 
-module.exports = {
+export {
   getHealth,
 };
