@@ -1,6 +1,6 @@
 
-const prisma = require('../lib/prisma');
-const { createHttpError } = require('../utils/parseId');
+import prisma from '../lib/prisma.js';
+import { createHttpError } from '../utils/parseId.js';
 
 const findActiveClientOrThrow = async (agencyId, clientId) => {
   const client = await prisma.clients.findFirst({
@@ -122,7 +122,7 @@ const archiveClient = async (agencyId, clientId) => {
   });
 };
 
-module.exports = {
+export {
   getClients,
   getClientById,
   createClient,
