@@ -1,7 +1,7 @@
-const bcrypt = require('bcryptjs');
-const jwt = require('jsonwebtoken');
-const prisma = require('../lib/prisma');
-const { createHttpError } = require('../utils/parseId');
+import bcrypt from 'bcryptjs';
+import jwt from 'jsonwebtoken';
+import prisma from '../lib/prisma.js';
+import { createHttpError } from '../utils/parseId.js';
 
 const getJwtSecret = () => {
   const secret = process.env.JWT_SECRET;
@@ -137,7 +137,7 @@ const getAgencyUsers = async (agencyId) => {
   return users.map((user) => sanitizeUser(user));
 };
 
-module.exports = {
+export {
   registerAgencyAndAdmin,
   login,
   getProfile,
