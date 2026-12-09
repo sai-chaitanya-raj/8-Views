@@ -1,5 +1,5 @@
-const taskService = require('../services/task.service');
-const { parseId } = require('../utils/parseId');
+import * as taskService from '../services/task.service.js';
+import { parseId } from '../utils/parseId.js';
 
 const serializeDependency = (dep) => ({
   id: dep.id.toString(),
@@ -190,7 +190,7 @@ const getOverdueTasks = async (req, res, next) => {
   }
 };
 
-module.exports = {
+export {
   getTasksByClient,
   createTask,
   updateTask,
