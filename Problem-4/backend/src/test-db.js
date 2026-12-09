@@ -1,7 +1,7 @@
 
-require('dotenv').config();
+import 'dotenv/config';
 
-const prisma = require('./lib/prisma');
+import prisma from './lib/prisma.js';
 
 async function main() {
   try {
