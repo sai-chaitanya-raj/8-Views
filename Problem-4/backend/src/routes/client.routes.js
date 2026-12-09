@@ -1,38 +1,33 @@
-const express = require('express');
+import express from 'express';
 const router = express.Router();
 
-const {
+import {
   getClients,
   getClientById,
   createClient,
   updateClient,
   archiveClient,
-} = require('../controllers/client.controller');
+} from '../controllers/client.controller.js';
 
-const authenticate = require('../middleware/auth.middleware');
-const validate = require('../middleware/validate.middleware');
+import authenticate from '../middleware/auth.middleware.js';
+import validate from '../middleware/validate.middleware.js';
 
-const {
+import {
   createClientSchema,
   updateClientSchema,
   listClientsQuerySchema,
-} = require('../validations/client.validation');
+} from '../validations/client.validation.js';
 
 router.use(authenticate);
 
-// GET all active clients for authenticated agency
 router.get('/clients', validate(listClientsQuerySchema, 'query'), getClients);
 
-// GET single active client for authenticated agency
 router.get('/clients/:clientId', getClientById);
 
-// CREATE a new client for authenticated agency
 router.post('/clients', validate(createClientSchema), createClient);
 
-// UPDATE client details or status
 router.patch('/clients/:clientId', validate(updateClientSchema), updateClient);
 
-// ARCHIVE a client (soft archive, hidden from active lists)
 router.patch('/clients/:clientId/archive', archiveClient);
 
-module.exports = router;
+export default router;
