@@ -1,13 +1,13 @@
-require('dotenv').config();
-const cors = require('cors');
-const notFound = require('./middleware/notFound.middleware');
-const errorHandler = require('./middleware/error.middleware');
-const clientRoutes = require('./routes/client.routes');
-const taskRoutes = require('./routes/task.routes');
-const express = require('express');
+import 'dotenv/config';
+import cors from 'cors';
+import notFound from './middleware/notFound.middleware.js';
+import errorHandler from './middleware/error.middleware.js';
+import clientRoutes from './routes/client.routes.js';
+import taskRoutes from './routes/task.routes.js';
+import express from 'express';
 const app = express();
-const healthRoutes = require('./routes/health.routes');
-const authRoutes = require('./routes/auth.routes');
+import healthRoutes from './routes/health.routes.js';
+import authRoutes from './routes/auth.routes.js';
 app.use(
   cors({
     origin: process.env.CORS_ORIGIN || 'http://localhost:5173',
@@ -29,4 +29,4 @@ app.get('/', (req, res) => {
 });
 app.use(notFound);
 app.use(errorHandler);
-module.exports = app;
+export default app;
