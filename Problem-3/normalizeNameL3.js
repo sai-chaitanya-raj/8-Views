@@ -1,5 +1,10 @@
 function NormalizeName(name) {
-    return name.toLowerCase().trim().replace(/\s+/g, " ");
+    return name.toLowerCase()
+    .replace(/&/g, " and ")
+    .replace(/[^\p{L}\p{N}\s]/gu, " ")
+    .replace(/\b(pvt|private|ltd|limited|llp|inc)\b/g, "")
+    .replace(/\s+/g, " ")
+    .trim();  
 }
 function levenshteinDistance(word1, word2) {
     const dp = [];
