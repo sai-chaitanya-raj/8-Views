@@ -1,6 +1,7 @@
-const request = require('supertest');
-const app = require('../src/app');
-const prisma = require('../src/lib/prisma');
+import { describe, test, expect, beforeAll, afterAll } from '@jest/globals';
+import request from 'supertest';
+import app from '../src/app.js';
+import prisma from '../src/lib/prisma.js';
 
 describe('Task Dependencies & Cycle Detection (Level 3)', () => {
   let tokenA;
@@ -92,14 +93,12 @@ describe('Task Dependencies & Cycle Detection (Level 3)', () => {
   });
 
   test('rejects direct and multi-hop circular dependency loops', async () => {
-    // A depends on B
     const ab = await request(app)
       .post(`/api/tasks/${taskAId}/dependencies`)
       .set('Authorization', `Bearer ${tokenA}`)
       .send({ depends_on_task_id: taskBId });
     expect(ab.status).toBe(201);
 
-    // Direct loop: B depends on A -> rejected
     const ba = await request(app)
       .post(`/api/tasks/${taskBId}/dependencies`)
       .set('Authorization', `Bearer ${tokenA}`)
@@ -107,14 +106,12 @@ describe('Task Dependencies & Cycle Detection (Level 3)', () => {
     expect(ba.status).toBe(400);
     expect(ba.body.message).toMatch(/circular/i);
 
-    // B depends on C (valid chain: A -> B -> C)
     const bc = await request(app)
       .post(`/api/tasks/${taskBId}/dependencies`)
       .set('Authorization', `Bearer ${tokenA}`)
       .send({ depends_on_task_id: taskCId });
     expect(bc.status).toBe(201);
 
-    // 3-node loop: C depends on A -> rejected
     const ca = await request(app)
       .post(`/api/tasks/${taskCId}/dependencies`)
       .set('Authorization', `Bearer ${tokenA}`)
@@ -124,7 +121,6 @@ describe('Task Dependencies & Cycle Detection (Level 3)', () => {
   });
 
   test('blocks in_progress until all prerequisite tasks are done', async () => {
-    // Task A depends on Task B (todo), Task B depends on Task C (todo)
     const blockedA = await request(app)
       .patch(`/api/tasks/${taskAId}/status`)
       .set('Authorization', `Bearer ${tokenA}`)
@@ -138,7 +134,6 @@ describe('Task Dependencies & Cycle Detection (Level 3)', () => {
       .send({ status: 'in_progress' });
     expect(blockedB.status).toBe(400);
 
-    // Complete Task C -> Task B can now move to in_progress and done
     const doneC = await request(app)
       .patch(`/api/tasks/${taskCId}/status`)
       .set('Authorization', `Bearer ${tokenA}`)
@@ -151,14 +146,12 @@ describe('Task Dependencies & Cycle Detection (Level 3)', () => {
       .send({ status: 'in_progress' });
     expect(inProgB.status).toBe(200);
 
-    // Task A is still blocked while Task B is in_progress (not done)
     const stillBlockedA = await request(app)
       .patch(`/api/tasks/${taskAId}/status`)
       .set('Authorization', `Bearer ${tokenA}`)
       .send({ status: 'in_progress' });
     expect(stillBlockedA.status).toBe(400);
 
-    // Mark Task B done -> Task A can now move to in_progress
     await request(app)
       .patch(`/api/tasks/${taskBId}/status`)
       .set('Authorization', `Bearer ${tokenA}`)
