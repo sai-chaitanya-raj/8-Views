@@ -1,4 +1,4 @@
-const authService = require('../services/auth.service');
+import * as authService from '../services/auth.service.js';
 
 const register = async (req, res, next) => {
   try {
@@ -54,7 +54,7 @@ const getAgencyUsers = async (req, res, next) => {
   }
 };
 
-module.exports = {
+export {
   register,
   login,
   getMe,
