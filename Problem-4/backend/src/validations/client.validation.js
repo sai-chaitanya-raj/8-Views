@@ -1,5 +1,5 @@
 
-const { z } = require('zod');
+import { z } from 'zod';
 
 const createClientSchema = z.object({
   name: z
@@ -99,7 +99,7 @@ const listClientsQuerySchema = z.object({
     .default(20),
 });
 
-module.exports = {
+export {
   createClientSchema,
   updateClientSchema,
   listClientsQuerySchema,
