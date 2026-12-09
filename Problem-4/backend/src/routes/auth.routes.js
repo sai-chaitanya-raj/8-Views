@@ -1,22 +1,22 @@
-const express = require('express');
+import express from 'express';
 const router = express.Router();
 
-const {
+import {
   register,
   login,
   getMe,
   getAgencyUsers,
-} = require('../controllers/auth.controller');
-const validate = require('../middleware/validate.middleware');
-const authenticate = require('../middleware/auth.middleware');
-const {
+} from '../controllers/auth.controller.js';
+import validate from '../middleware/validate.middleware.js';
+import authenticate from '../middleware/auth.middleware.js';
+import {
   registerSchema,
   loginSchema,
-} = require('../validations/auth.validation');
+} from '../validations/auth.validation.js';
 
 router.post('/register', validate(registerSchema), register);
 router.post('/login', validate(loginSchema), login);
 router.get('/me', authenticate, getMe);
 router.get('/users', authenticate, getAgencyUsers);
 
-module.exports = router;
+export default router;
