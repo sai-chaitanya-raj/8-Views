@@ -1,5 +1,5 @@
-const clientService = require('../services/client.service');
-const { parseId } = require('../utils/parseId');
+import * as clientService from '../services/client.service.js';
+import { parseId } from '../utils/parseId.js';
 
 const serializeClient = (client) => ({
   ...client,
@@ -100,7 +100,7 @@ const archiveClient = async (req, res, next) => {
   }
 };
 
-module.exports = {
+export {
   getClients,
   getClientById,
   createClient,
