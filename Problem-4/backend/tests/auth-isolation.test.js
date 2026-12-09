@@ -1,6 +1,7 @@
-const request = require('supertest');
-const app = require('../src/app');
-const prisma = require('../src/lib/prisma');
+import { describe, test, expect, beforeAll, afterAll } from '@jest/globals';
+import request from 'supertest';
+import app from '../src/app.js';
+import prisma from '../src/lib/prisma.js';
 
 describe('Auth & Multi-Agency Data Isolation (Level 3)', () => {
   let tokenA;
@@ -87,7 +88,6 @@ describe('Auth & Multi-Agency Data Isolation (Level 3)', () => {
       .set('Authorization', `Bearer ${tokenA}`);
     expect(archiveClient.status).toBe(404);
 
-    // Verify Agency B client is untouched
     const verifyB = await request(app)
       .get(`/api/clients/${clientBId}`)
       .set('Authorization', `Bearer ${tokenB}`);
