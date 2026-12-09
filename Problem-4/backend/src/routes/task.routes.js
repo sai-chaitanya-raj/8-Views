@@ -1,7 +1,7 @@
-const express = require('express');
+import express from 'express';
 const router = express.Router();
 
-const {
+import {
   getTasksByClient,
   createTask,
   updateTask,
@@ -10,44 +10,38 @@ const {
   addTaskDependency,
   removeTaskDependency,
   getOverdueTasks,
-} = require('../controllers/task.controller');
+} from '../controllers/task.controller.js';
 
-const authenticate = require('../middleware/auth.middleware');
-const validate = require('../middleware/validate.middleware');
+import authenticate from '../middleware/auth.middleware.js';
+import validate from '../middleware/validate.middleware.js';
 
-const {
+import {
   createTaskSchema,
   updateTaskSchema,
   updateTaskStatusSchema,
   addDependencySchema,
-} = require('../validations/task.validation');
+} from '../validations/task.validation.js';
 
 router.use(authenticate);
 
-// Overdue tasks dashboard for authenticated agency
 router.get('/tasks/overdue', getOverdueTasks);
 
-// GET all tasks for a client belonging to authenticated agency
 router.get('/clients/:clientId/tasks', getTasksByClient);
 
-// CREATE a task for a client belonging to authenticated agency
 router.post(
   '/clients/:clientId/tasks',
   validate(createTaskSchema),
   createTask
 );
 
-// UPDATE task details
 router.patch('/tasks/:taskId', validate(updateTaskSchema), updateTask);
 
-// UPDATE task status
 router.patch(
   '/tasks/:taskId/status',
   validate(updateTaskStatusSchema),
   updateTaskStatus
 );
 
-// Task dependencies
 router.get('/tasks/:taskId/dependencies', getTaskDependencies);
 router.post(
   '/tasks/:taskId/dependencies',
@@ -59,4 +53,4 @@ router.delete(
   removeTaskDependency
 );
 
-module.exports = router;
+export default router;
