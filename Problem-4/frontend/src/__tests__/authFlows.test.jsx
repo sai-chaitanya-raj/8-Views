@@ -352,4 +352,194 @@ describe('Frontend Authentication, Refresh, RBAC & Verification Flows', () => {
       screen.getByText(/phone number must be 10 digits/i)
     ).toBeInTheDocument();
   });
+
+  test('ADMIN can switch to Archived Clients and restore an archived client', async () => {
+    const adminUser = {
+      id: '1',
+      agency_id: '10',
+      name: 'Boss Admin',
+      email: 'admin@agency.com',
+      role: 'ADMIN',
+      email_verified: true,
+      agency: { id: '10', name: 'Test Agency' },
+    };
+
+    let restored = false;
+    globalThis.fetch = vi.fn((url, opts = {}) => {
+      if (url.endsWith('/auth/refresh')) {
+        return mockJsonResponse(200, {
+          success: true,
+          data: { accessToken: 'admin-tok', user: adminUser },
+        });
+      }
+      if (url.includes('/clients/archived')) {
+        return mockJsonResponse(200, {
+          success: true,
+          data: restored ? [] : [{ id: '99', name: 'Old Client', status: 'paused' }],
+          pagination: { total: restored ? 0 : 1, page: 1, limit: 10, totalPages: 1, hasNext: false, hasPrev: false },
+        });
+      }
+      if (url.endsWith('/clients/99/restore') && opts.method === 'PATCH') {
+        restored = true;
+        return mockJsonResponse(200, {
+          success: true,
+          data: { id: '99', name: 'Old Client', status: 'paused', archived_at: null },
+        });
+      }
+      if (url.includes('/clients')) {
+        return mockJsonResponse(200, {
+          success: true,
+          data: [{ id: '1', name: 'Active Client', status: 'active' }],
+          pagination: { total: 1, page: 1, limit: 10, totalPages: 1, hasNext: false, hasPrev: false },
+        });
+      }
+      return mockJsonResponse(200, { success: true, data: {} });
+    });
+
+    render(<App />);
+
+    await waitFor(() => {
+      expect(screen.getByText('Active Client')).toBeInTheDocument();
+    });
+
+    fireEvent.change(screen.getByLabelText('Client archive view'), {
+      target: { value: 'archived' },
+    });
+
+    await waitFor(() => {
+      expect(screen.getByText('Old Client')).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Restore' }));
+
+    await waitFor(() => {
+      expect(screen.queryByText('Old Client')).not.toBeInTheDocument();
+    });
+    expect(restored).toBe(true);
+  });
+
+  test('MANAGER sees read-only Team list without admin controls or client Archive', async () => {
+    const managerUser = {
+      id: '3',
+      agency_id: '10',
+      name: 'Lead Manager',
+      email: 'manager@agency.com',
+      role: 'MANAGER',
+      email_verified: true,
+      agency: { id: '10', name: 'Test Agency' },
+    };
+
+    globalThis.fetch = vi.fn((url) => {
+      if (url.endsWith('/auth/refresh')) {
+        return mockJsonResponse(200, {
+          success: true,
+          data: { accessToken: 'mgr-tok', user: managerUser },
+        });
+      }
+      if (url.endsWith('/auth/me')) {
+        return mockJsonResponse(200, { success: true, data: { user: managerUser } });
+      }
+      if (url.endsWith('/auth/users')) {
+        return mockJsonResponse(200, {
+          success: true,
+          data: [
+            { id: '1', name: 'Boss', email: 'boss@agency.com', role: 'ADMIN', email_verified: true },
+          ],
+        });
+      }
+      if (url.includes('/clients')) {
+        return mockJsonResponse(200, {
+          success: true,
+          data: [{ id: '1', name: 'Client One', status: 'active' }],
+          pagination: { total: 1, page: 1, limit: 10, totalPages: 1, hasNext: false, hasPrev: false },
+        });
+      }
+      return mockJsonResponse(200, { success: true, data: {} });
+    });
+
+    render(<App />);
+
+    await waitFor(() => {
+      expect(screen.getByText('Client One')).toBeInTheDocument();
+    });
+    expect(screen.getByRole('button', { name: '+ Add Client' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Archive' })).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Client archive view')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Team' }));
+    await waitFor(() => {
+      expect(screen.getByText('Boss')).toBeInTheDocument();
+    });
+    expect(screen.queryByRole('button', { name: '+ Add Member' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Suspend' })).not.toBeInTheDocument();
+  });
+
+  test('EMPLOYEE updates only own task status and refreshes role downgrades on navigation', async () => {
+    let activeRole = 'MANAGER';
+    const buildUser = () => ({
+      id: '4',
+      agency_id: '10',
+      name: 'Worker User',
+      email: 'worker@agency.com',
+      role: activeRole,
+      email_verified: true,
+      agency: { id: '10', name: 'Test Agency' },
+    });
+
+    globalThis.fetch = vi.fn((url) => {
+      if (url.endsWith('/auth/refresh')) {
+        return mockJsonResponse(200, {
+          success: true,
+          data: { accessToken: 'emp-tok', user: buildUser() },
+        });
+      }
+      if (url.endsWith('/auth/me')) {
+        return mockJsonResponse(200, { success: true, data: { user: buildUser() } });
+      }
+      if (url.endsWith('/clients/1/tasks')) {
+        return mockJsonResponse(200, {
+          success: true,
+          data: [
+            { id: '101', title: 'Assigned Task', status: 'todo', assigned_to: '4', dependencies: [] },
+          ],
+        });
+      }
+      if (url.includes('/clients')) {
+        return mockJsonResponse(200, {
+          success: true,
+          data: [{ id: '1', name: 'Acme', status: 'active' }],
+          pagination: { total: 1, page: 1, limit: 10, totalPages: 1, hasNext: false, hasPrev: false },
+        });
+      }
+      return mockJsonResponse(200, { success: true, data: {} });
+    });
+
+    render(<App />);
+
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Team' })).toBeInTheDocument();
+    });
+
+    activeRole = 'EMPLOYEE';
+    fireEvent.click(screen.getByRole('button', { name: 'Team' }));
+
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: '403 — Unauthorized' })).toBeInTheDocument();
+    });
+    expect(screen.queryByRole('button', { name: 'Team' })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Back to Clients' }));
+    await waitFor(() => {
+      expect(screen.getByText('Acme')).toBeInTheDocument();
+    });
+    expect(screen.queryByRole('button', { name: '+ Add Client' })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByText('Acme'));
+    await waitFor(() => {
+      expect(screen.getByText('Assigned Task')).toBeInTheDocument();
+    });
+    expect(screen.getByLabelText('Status for Assigned Task')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '+ Add Task' })).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Assignee for Assigned Task')).not.toBeInTheDocument();
+  });
 });
