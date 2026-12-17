@@ -57,7 +57,16 @@ const registerAgencyAndAdmin = async ({
         name,
         email,
         password_hash,
-        role: 'admin',
+        role: 'ADMIN',
+      },
+    });
+
+    await tx.agency_memberships.create({
+      data: {
+        user_id: user.id,
+        agency_id: agency.id,
+        role: 'ADMIN',
+        status: 'ACTIVE',
       },
     });
 
