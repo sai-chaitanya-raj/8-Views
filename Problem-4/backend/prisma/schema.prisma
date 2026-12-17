@@ -54,6 +54,7 @@ model tasks {
   description                                                             String?
   due_date                                                                DateTime?           @db.Date
   status                                                                  String              @default("todo") @db.VarChar(20)
+  priority                                                                String              @default("medium") @db.VarChar(20)
   created_at                                                              DateTime            @default(now()) @db.Timestamptz(6)
   updated_at                                                              DateTime            @default(now()) @db.Timestamptz(6)
   task_dependencies_task_dependencies_depends_on_task_id_agency_idTotasks task_dependencies[] @relation("task_dependencies_depends_on_task_id_agency_idTotasks")
