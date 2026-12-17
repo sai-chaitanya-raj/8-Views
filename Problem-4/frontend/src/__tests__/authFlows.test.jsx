@@ -157,7 +157,7 @@ describe('Frontend Authentication, Refresh, RBAC & Verification Flows', () => {
       expect(screen.getByText('Email verified successfully.')).toBeInTheDocument();
     });
 
-    fireEvent.click(screen.getByRole('button', { name: /Back to Workspace/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Continue to Workspace/i }));
     await waitFor(() => {
       expect(screen.getByRole('heading', { name: 'Clients' })).toBeInTheDocument();
     });
@@ -209,6 +209,9 @@ describe('Frontend Authentication, Refresh, RBAC & Verification Flows', () => {
       expect(screen.getByText('Email verified successfully.')).toBeInTheDocument();
     });
     expect(verifyCalls).toBe(1);
+    expect(
+      screen.queryByRole('button', { name: 'Verify Email' })
+    ).not.toBeInTheDocument();
     expect(
       screen.queryByText(/invalid or expired email verification token/i)
     ).not.toBeInTheDocument();

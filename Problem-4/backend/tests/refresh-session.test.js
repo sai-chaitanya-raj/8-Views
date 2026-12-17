@@ -86,6 +86,7 @@ describe('Module 1: Refresh Token Rotation & Session Management', () => {
     expect(refreshCookie.raw).toMatch(/Expires=/i);
     expect(csrfCookie).toBeDefined();
     expect(csrfCookie.raw).not.toMatch(/HttpOnly/i);
+    expect(csrfCookie.raw).toMatch(/Path=\/(;|$)/i);
 
     const expectedHash = hashRefreshToken(refreshCookie.value);
     const dbSession = await prisma.sessions.findUnique({

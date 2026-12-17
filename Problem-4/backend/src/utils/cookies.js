@@ -10,7 +10,7 @@ import { generateOpaqueToken } from './tokens.js';
 const REFRESH_COOKIE_NAME = 'ctt_refresh_token';
 const CSRF_COOKIE_NAME = 'ctt_csrf_token';
 
-const getCookieSecurityOptions = () => {
+const getCookieSecurityOptions = (path = '/api') => {
   const secure =
     process.env.COOKIE_SECURE !== undefined
       ? process.env.COOKIE_SECURE === 'true'
@@ -21,23 +21,22 @@ const getCookieSecurityOptions = () => {
   return {
     secure,
     sameSite,
-    path: '/api',
+    path,
     ...(domain ? { domain } : {}),
   };
 };
 
 const setAuthCookies = (res, refreshToken, csrfToken = generateOpaqueToken(24)) => {
-  const base = getCookieSecurityOptions();
   const maxAge = getRefreshTokenTtlMs();
 
   res.cookie(REFRESH_COOKIE_NAME, refreshToken, {
-    ...base,
+    ...getCookieSecurityOptions('/api'),
     httpOnly: true,
     maxAge,
   });
 
   res.cookie(CSRF_COOKIE_NAME, csrfToken, {
-    ...base,
+    ...getCookieSecurityOptions('/'),
     httpOnly: false,
     maxAge,
   });
@@ -46,9 +45,14 @@ const setAuthCookies = (res, refreshToken, csrfToken = generateOpaqueToken(24)) 
 };
 
 const clearAuthCookies = (res) => {
-  const base = getCookieSecurityOptions();
-  res.clearCookie(REFRESH_COOKIE_NAME, { ...base, httpOnly: true });
-  res.clearCookie(CSRF_COOKIE_NAME, { ...base, httpOnly: false });
+  res.clearCookie(REFRESH_COOKIE_NAME, {
+    ...getCookieSecurityOptions('/api'),
+    httpOnly: true,
+  });
+  res.clearCookie(CSRF_COOKIE_NAME, {
+    ...getCookieSecurityOptions('/'),
+    httpOnly: false,
+  });
 };
 
 const safeEqual = (a, b) => {
