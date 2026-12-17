@@ -29,6 +29,11 @@ const getCookieSecurityOptions = (path = '/api') => {
 const setAuthCookies = (res, refreshToken, csrfToken = generateOpaqueToken(24)) => {
   const maxAge = getRefreshTokenTtlMs();
 
+  res.clearCookie(CSRF_COOKIE_NAME, {
+    ...getCookieSecurityOptions('/api'),
+    httpOnly: false,
+  });
+
   res.cookie(REFRESH_COOKIE_NAME, refreshToken, {
     ...getCookieSecurityOptions('/api'),
     httpOnly: true,
@@ -48,6 +53,10 @@ const clearAuthCookies = (res) => {
   res.clearCookie(REFRESH_COOKIE_NAME, {
     ...getCookieSecurityOptions('/api'),
     httpOnly: true,
+  });
+  res.clearCookie(CSRF_COOKIE_NAME, {
+    ...getCookieSecurityOptions('/api'),
+    httpOnly: false,
   });
   res.clearCookie(CSRF_COOKIE_NAME, {
     ...getCookieSecurityOptions('/'),
