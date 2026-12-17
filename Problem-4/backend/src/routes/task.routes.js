@@ -10,6 +10,7 @@ import {
   addTaskDependency,
   removeTaskDependency,
   getOverdueTasks,
+  getKanbanBoard,
 } from '../controllers/task.controller.js';
 
 import authenticate from '../middleware/auth.middleware.js';
@@ -25,10 +26,18 @@ import {
   createTaskSchema,
   updateTaskSchema,
   updateTaskStatusSchema,
+  kanbanBoardQuerySchema,
   addDependencySchema,
 } from '../validations/task.validation.js';
 
 router.use(authenticate, requireVerifiedEmail);
+
+router.get(
+  '/kanban/board',
+  authorizePermissions(PERMISSION_KEYS.TASK_READ_ALL, PERMISSION_KEYS.TASK_READ_OWN),
+  validate(kanbanBoardQuerySchema, 'query'),
+  getKanbanBoard
+);
 
 router.get(
   '/tasks/overdue',

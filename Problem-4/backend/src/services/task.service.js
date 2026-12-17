@@ -85,12 +85,17 @@ const resolveCreatorId = async (agencyId, explicitUserId) => {
   return defaultUser.id;
 };
 
-const assertPrerequisitesDone = async (agencyId, taskId, targetStatus) => {
+const assertPrerequisitesDone = async (
+  agencyId,
+  taskId,
+  targetStatus,
+  tx = prisma
+) => {
   if (targetStatus !== 'in_progress' && targetStatus !== 'done') {
     return;
   }
 
-  const dependencies = await prisma.task_dependencies.findMany({
+  const dependencies = await tx.task_dependencies.findMany({
     where: {
       task_id: taskId,
       agency_id: agencyId,
@@ -183,6 +188,7 @@ const createTask = async (agencyId, clientId, taskData, createdBy) => {
       description: taskData.description || null,
       due_date: toUtcDateOrNull(taskData.due_date),
       status: taskData.status,
+      ...(taskData.priority !== undefined && { priority: taskData.priority }),
     },
   });
 
@@ -225,6 +231,7 @@ const updateTask = async (agencyId, taskId, taskData, actor = null) => {
   }
   if (assigneeId !== undefined) data.assigned_to = assigneeId;
   if (taskData.status !== undefined) data.status = taskData.status;
+  if (taskData.priority !== undefined) data.priority = taskData.priority;
 
   const updated = await prisma.tasks.update({
     where: { id_agency_id: { id: taskId, agency_id: agencyId } },
@@ -248,40 +255,75 @@ const updateTask = async (agencyId, taskId, taskData, actor = null) => {
   return mapTaskWithDependencies(updated);
 };
 
-const updateTaskStatus = async (agencyId, taskId, status, actor = null) => {
-  const existingTask = await findTaskOrThrow(agencyId, taskId, {
-    requireActiveClient: true,
-  });
-
-  if (actor?.role === ROLES.EMPLOYEE && existingTask.assigned_to !== actor.userId) {
-    throw createHttpError(403, 'You can only update status on tasks assigned to you');
+const updateTaskStatus = async (
+  agencyId,
+  taskId,
+  status,
+  actor = null,
+  expectedUpdatedAt = null
+) => {
+  let parsedExpectedAt = null;
+  if (expectedUpdatedAt) {
+    parsedExpectedAt = new Date(expectedUpdatedAt);
+    if (Number.isNaN(parsedExpectedAt.getTime())) {
+      throw createHttpError(400, 'Invalid X-Expected-Updated-At timestamp');
+    }
   }
 
-  await assertPrerequisitesDone(agencyId, taskId, status);
+  return prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT id FROM tasks WHERE id = ${taskId} AND agency_id = ${agencyId} FOR UPDATE`;
 
-  const updated = await prisma.tasks.update({
-    where: { id_agency_id: { id: taskId, agency_id: agencyId } },
-    data: {
-      status,
-      updated_at: new Date(),
-    },
-    include: {
-      task_dependencies_task_dependencies_task_id_agency_idTotasks: {
-        include: {
-          tasks_task_dependencies_depends_on_task_id_agency_idTotasks: {
-            select: {
-              id: true,
-              title: true,
-              status: true,
-              due_date: true,
+    const existingTask = await findTaskOrThrow(agencyId, taskId, {
+      tx,
+      requireActiveClient: true,
+    });
+
+    if (
+      actor?.role === ROLES.EMPLOYEE &&
+      existingTask.assigned_to !== actor.userId
+    ) {
+      throw createHttpError(
+        403,
+        'You can only update status on tasks assigned to you'
+      );
+    }
+
+    if (
+      parsedExpectedAt &&
+      existingTask.updated_at.toISOString() !== parsedExpectedAt.toISOString()
+    ) {
+      throw createHttpError(
+        409,
+        'Task was modified by another user. Refreshing board.'
+      );
+    }
+
+    await assertPrerequisitesDone(agencyId, taskId, status, tx);
+
+    const updated = await tx.tasks.update({
+      where: { id_agency_id: { id: taskId, agency_id: agencyId } },
+      data: {
+        status,
+        updated_at: new Date(),
+      },
+      include: {
+        task_dependencies_task_dependencies_task_id_agency_idTotasks: {
+          include: {
+            tasks_task_dependencies_depends_on_task_id_agency_idTotasks: {
+              select: {
+                id: true,
+                title: true,
+                status: true,
+                due_date: true,
+              },
             },
           },
         },
       },
-    },
-  });
+    });
 
-  return mapTaskWithDependencies(updated);
+    return mapTaskWithDependencies(updated);
+  });
 };
 
 const getTaskDependencies = async (

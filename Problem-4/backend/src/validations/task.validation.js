@@ -2,6 +2,8 @@ import { z } from 'zod';
 import { isPositiveBigIntString } from '../utils/parseId.js';
 
 const MAX_PG_BIGINT_NUM = 9007199254740991;
+const TASK_STATUSES = ['todo', 'in_progress', 'done'];
+const TASK_PRIORITIES = ['low', 'medium', 'high'];
 
 const isValidIsoDate = (value) => {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) {
@@ -67,7 +69,13 @@ const createTaskSchema = z.object({
 
   assigned_to: optionalAssigneeSchema,
 
-  status: z.enum(['todo', 'in_progress', 'done']).default('todo'),
+  status: z.enum(TASK_STATUSES).default('todo'),
+
+  priority: z
+    .enum(TASK_PRIORITIES, {
+      message: 'Priority must be one of: low, medium, high',
+    })
+    .default('medium'),
 });
 
 const updateTaskSchema = z
@@ -90,16 +98,68 @@ const updateTaskSchema = z
 
     assigned_to: optionalAssigneeSchema,
 
-    status: z.enum(['todo', 'in_progress', 'done']).optional(),
+    status: z.enum(TASK_STATUSES).optional(),
+
+    priority: z
+      .enum(TASK_PRIORITIES, {
+        message: 'Priority must be one of: low, medium, high',
+      })
+      .optional(),
   })
   .refine((data) => Object.keys(data).length > 0, {
     message: 'At least one field must be provided to update',
   });
 
 const updateTaskStatusSchema = z.object({
-  status: z.enum(['todo', 'in_progress', 'done'], {
+  status: z.enum(TASK_STATUSES, {
     message: 'Status must be one of: todo, in_progress, done',
   }),
+});
+
+const kanbanBoardQuerySchema = z.object({
+  search: z
+    .string()
+    .trim()
+    .max(150, 'Search query cannot exceed 150 characters')
+    .optional(),
+
+  status: z
+    .enum(TASK_STATUSES, {
+      message: 'Status must be one of: todo, in_progress, done',
+    })
+    .optional(),
+
+  priority: z
+    .enum(TASK_PRIORITIES, {
+      message: 'Priority must be one of: low, medium, high',
+    })
+    .optional(),
+
+  assigned_to: z
+    .union([z.literal('unassigned'), positiveIdInputSchema('assigned_to')])
+    .optional(),
+
+  client_id: positiveIdInputSchema('client_id').optional(),
+
+  page: z
+    .string()
+    .regex(/^[1-9]\d{0,6}$/, 'page must be a positive integer')
+    .transform(Number)
+    .refine((val) => val >= 1 && val <= 100000, {
+      message: 'page must be between 1 and 100000',
+    })
+    .optional()
+    .default(1),
+
+  limit: z
+    .string()
+    .regex(/^[1-9]\d{0,2}$/, 'limit must be a positive integer')
+    .transform(Number)
+    .refine((val) => val >= 1 && val <= 500, {
+      message: 'limit must be between 1 and 500',
+    })
+    .optional()
+    .default(200),
 });
 
 const addDependencySchema = z.object({
@@ -107,9 +167,12 @@ const addDependencySchema = z.object({
 });
 
 export {
+  TASK_STATUSES,
+  TASK_PRIORITIES,
   createTaskSchema,
   updateTaskSchema,
   updateTaskStatusSchema,
+  kanbanBoardQuerySchema,
   addDependencySchema,
   isValidIsoDate,
 };

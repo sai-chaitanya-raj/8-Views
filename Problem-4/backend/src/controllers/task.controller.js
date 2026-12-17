@@ -1,4 +1,5 @@
 import * as taskService from '../services/task.service.js';
+import * as kanbanService from '../services/kanban.service.js';
 import { parseId } from '../utils/parseId.js';
 
 const serializeDependency = (dep) => ({
@@ -88,7 +89,8 @@ const updateTaskStatus = async (req, res, next) => {
       agencyId,
       taskId,
       req.body.status,
-      req.user
+      req.user,
+      req.headers['x-expected-updated-at'] || null
     );
 
     res.status(200).json({
@@ -195,6 +197,58 @@ const getOverdueTasks = async (req, res, next) => {
   }
 };
 
+const serializeKanbanTask = (task) => ({
+  ...serializeTask(task),
+  client: task.client
+    ? {
+        id: task.client.id.toString(),
+        name: task.client.name,
+        status: task.client.status,
+      }
+    : null,
+  assignee: task.assignee
+    ? {
+        id: task.assignee.id.toString(),
+        name: task.assignee.name,
+      }
+    : null,
+});
+
+const getKanbanBoard = async (req, res, next) => {
+  try {
+    const agencyId = req.user.agencyId;
+    const board = await kanbanService.getKanbanBoard(
+      agencyId,
+      req.user,
+      req.validatedQuery || {}
+    );
+
+    res.status(200).json({
+      success: true,
+      data: {
+        tasks: board.tasks.map(serializeKanbanTask),
+        pagination: board.pagination,
+        filterOptions: {
+          ...board.filterOptions,
+          clients: board.filterOptions.clients.map((c) => ({
+            id: c.id.toString(),
+            name: c.name,
+            status: c.status,
+          })),
+          assignees: board.filterOptions.assignees.map((a) => ({
+            id: a.id.toString(),
+            name: a.name,
+            role: a.role,
+          })),
+        },
+        permissions: board.permissions,
+      },
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
 export {
   getTasksByClient,
   createTask,
@@ -204,4 +258,5 @@ export {
   addTaskDependency,
   removeTaskDependency,
   getOverdueTasks,
+  getKanbanBoard,
 };
