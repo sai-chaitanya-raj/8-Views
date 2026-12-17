@@ -1,34 +1,28 @@
+import crypto from 'node:crypto';
 import bcrypt from 'bcryptjs';
-import jwt from 'jsonwebtoken';
 import prisma from '../lib/prisma.js';
 import { createHttpError } from '../utils/parseId.js';
+import {
+  getAccessTokenExpiresIn,
+  getRefreshTokenTtlMs,
+} from '../config/env.js';
+import {
+  generateOpaqueToken,
+  hashRefreshToken,
+  signAccessToken,
+} from '../utils/tokens.js';
+import { logSecurityEvent } from '../utils/securityLogger.js';
 
-const getJwtSecret = () => {
-  const secret = process.env.JWT_SECRET;
-  if (!secret) {
-    throw createHttpError(500, 'JWT_SECRET is not configured on the server');
-  }
-  return secret;
-};
+const BCRYPT_ROUNDS = 12;
 
-const signToken = (user) => {
-  return jwt.sign(
-    {
-      userId: user.id.toString(),
-      agencyId: user.agency_id.toString(),
-      role: user.role,
-    },
-    getJwtSecret(),
-    { expiresIn: process.env.JWT_EXPIRES_IN || '7d' }
-  );
-};
-
-const sanitizeUser = (user, agency) => ({
+const sanitizeUser = (user, agency, membership) => ({
   id: user.id.toString(),
   agency_id: user.agency_id.toString(),
   name: user.name,
   email: user.email,
-  role: user.role,
+  role: membership?.role || user.role,
+  membership_status: membership?.status || 'ACTIVE',
+  email_verified: Boolean(user.email_verified),
   created_at: user.created_at,
   ...(agency && {
     agency: {
@@ -38,13 +32,44 @@ const sanitizeUser = (user, agency) => ({
   }),
 });
 
+const createSessionAndAccessToken = async (
+  tx,
+  { user, membership, context = {} }
+) => {
+  const rawRefreshToken = generateOpaqueToken(48);
+  const tokenHash = hashRefreshToken(rawRefreshToken);
+  const expiresAt = new Date(Date.now() + getRefreshTokenTtlMs());
+
+  const session = await tx.sessions.create({
+    data: {
+      family_id: crypto.randomUUID(),
+      user_id: user.id,
+      agency_id: user.agency_id,
+      token_hash: tokenHash,
+      user_agent: context.userAgent || null,
+      ip_address: context.ipAddress || null,
+      expires_at: expiresAt,
+    },
+  });
+
+  const accessToken = signAccessToken({
+    userId: user.id,
+    agencyId: user.agency_id,
+    role: membership.role,
+    sessionId: session.id,
+  });
+
+  return { accessToken, rawRefreshToken, session };
+};
+
 const registerAgencyAndAdmin = async ({
   agencyName,
   name,
   email,
   password,
+  context = {},
 }) => {
-  const password_hash = await bcrypt.hash(password, 10);
+  const password_hash = await bcrypt.hash(password, BCRYPT_ROUNDS);
 
   const result = await prisma.$transaction(async (tx) => {
     const agency = await tx.agencies.create({
@@ -58,10 +83,11 @@ const registerAgencyAndAdmin = async ({
         email,
         password_hash,
         role: 'ADMIN',
+        email_verified: false,
       },
     });
 
-    await tx.agency_memberships.create({
+    const membership = await tx.agency_memberships.create({
       data: {
         user_id: user.id,
         agency_id: agency.id,
@@ -70,17 +96,31 @@ const registerAgencyAndAdmin = async ({
       },
     });
 
-    return { agency, user };
+    const { accessToken, rawRefreshToken } = await createSessionAndAccessToken(
+      tx,
+      { user, membership, context }
+    );
+
+    return { agency, user, membership, accessToken, rawRefreshToken };
   });
 
-  const token = signToken(result.user);
+  await logSecurityEvent({
+    eventType: 'AGENCY_REGISTERED',
+    agencyId: result.agency.id,
+    userId: result.user.id,
+    ipAddress: context.ipAddress,
+  });
+
   return {
-    token,
-    user: sanitizeUser(result.user, result.agency),
+    accessToken: result.accessToken,
+    token: result.accessToken,
+    expiresIn: getAccessTokenExpiresIn(),
+    refreshToken: result.rawRefreshToken,
+    user: sanitizeUser(result.user, result.agency, result.membership),
   };
 };
 
-const login = async ({ email, password, agencyId }) => {
+const login = async ({ email, password, agencyId, context = {} }) => {
   const where = { email };
   if (agencyId) {
     where.agency_id = BigInt(agencyId);
@@ -88,7 +128,10 @@ const login = async ({ email, password, agencyId }) => {
 
   const candidates = await prisma.users.findMany({
     where,
-    include: { agencies: true },
+    include: {
+      agencies: true,
+      agency_memberships: true,
+    },
   });
 
   const matches = [];
@@ -100,6 +143,11 @@ const login = async ({ email, password, agencyId }) => {
   }
 
   if (matches.length === 0) {
+    await logSecurityEvent({
+      eventType: 'LOGIN_FAILED',
+      agencyId: agencyId ? BigInt(agencyId) : null,
+      ipAddress: context.ipAddress,
+    });
     throw createHttpError(401, 'Invalid email or password');
   }
 
@@ -111,12 +159,251 @@ const login = async ({ email, password, agencyId }) => {
   }
 
   const user = matches[0];
-  const token = signToken(user);
+  const membership = user.agency_memberships.find(
+    (m) => m.agency_id === user.agency_id
+  );
+
+  if (!membership || membership.status !== 'ACTIVE') {
+    await logSecurityEvent({
+      eventType: 'LOGIN_BLOCKED_INACTIVE_MEMBERSHIP',
+      agencyId: user.agency_id,
+      userId: user.id,
+      ipAddress: context.ipAddress,
+    });
+    throw createHttpError(403, 'Agency membership is suspended or inactive');
+  }
+
+  const { accessToken, rawRefreshToken } = await prisma.$transaction((tx) =>
+    createSessionAndAccessToken(tx, { user, membership, context })
+  );
+
+  await logSecurityEvent({
+    eventType: 'LOGIN_SUCCESS',
+    agencyId: user.agency_id,
+    userId: user.id,
+    ipAddress: context.ipAddress,
+  });
 
   return {
-    token,
-    user: sanitizeUser(user, user.agencies),
+    accessToken,
+    token: accessToken,
+    expiresIn: getAccessTokenExpiresIn(),
+    refreshToken: rawRefreshToken,
+    user: sanitizeUser(user, user.agencies, membership),
   };
+};
+
+const refreshSession = async ({ rawRefreshToken, context = {} }) => {
+  if (!rawRefreshToken) {
+    throw createHttpError(401, 'Refresh token is required');
+  }
+
+  const tokenHash = hashRefreshToken(rawRefreshToken);
+  const now = new Date();
+
+  const outcome = await prisma.$transaction(async (tx) => {
+    const session = await tx.sessions.findUnique({
+      where: { token_hash: tokenHash },
+    });
+
+    if (!session) {
+      return { status: 'INVALID' };
+    }
+
+    if (session.revoked_at !== null || session.used_at !== null) {
+      await tx.sessions.updateMany({
+        where: { family_id: session.family_id, revoked_at: null },
+        data: { revoked_at: now, revoke_reason: 'TOKEN_REUSE_DETECTED' },
+      });
+      return {
+        status: 'REUSE',
+        familyId: session.family_id,
+        userId: session.user_id,
+        agencyId: session.agency_id,
+      };
+    }
+
+    if (session.expires_at <= now) {
+      await tx.sessions.updateMany({
+        where: { id: session.id, revoked_at: null },
+        data: { revoked_at: now, revoke_reason: 'EXPIRED' },
+      });
+      return { status: 'EXPIRED' };
+    }
+
+    const claimed = await tx.sessions.updateMany({
+      where: {
+        id: session.id,
+        used_at: null,
+        revoked_at: null,
+        expires_at: { gt: now },
+      },
+      data: { used_at: now },
+    });
+
+    if (claimed.count === 0) {
+      await tx.sessions.updateMany({
+        where: { family_id: session.family_id, revoked_at: null },
+        data: { revoked_at: now, revoke_reason: 'CONCURRENT_REFRESH_DETECTED' },
+      });
+      return {
+        status: 'REUSE',
+        familyId: session.family_id,
+        userId: session.user_id,
+        agencyId: session.agency_id,
+      };
+    }
+
+    const user = await tx.users.findFirst({
+      where: { id: session.user_id, agency_id: session.agency_id },
+      include: {
+        agencies: true,
+        agency_memberships: {
+          where: { agency_id: session.agency_id },
+        },
+      },
+    });
+
+    const membership = user?.agency_memberships?.[0];
+    if (!user || !membership || membership.status !== 'ACTIVE') {
+      await tx.sessions.updateMany({
+        where: { family_id: session.family_id, revoked_at: null },
+        data: { revoked_at: now, revoke_reason: 'MEMBERSHIP_INACTIVE' },
+      });
+      return { status: 'INACTIVE_MEMBERSHIP' };
+    }
+
+    const newRawRefreshToken = generateOpaqueToken(48);
+    const newTokenHash = hashRefreshToken(newRawRefreshToken);
+    const newExpiresAt = new Date(Date.now() + getRefreshTokenTtlMs());
+
+    const nextSession = await tx.sessions.create({
+      data: {
+        family_id: session.family_id,
+        user_id: user.id,
+        agency_id: user.agency_id,
+        token_hash: newTokenHash,
+        user_agent: context.userAgent || null,
+        ip_address: context.ipAddress || null,
+        expires_at: newExpiresAt,
+      },
+    });
+
+    await tx.sessions.update({
+      where: { id: session.id },
+      data: { replaced_by_id: nextSession.id },
+    });
+
+    const accessToken = signAccessToken({
+      userId: user.id,
+      agencyId: user.agency_id,
+      role: membership.role,
+      sessionId: nextSession.id,
+    });
+
+    return {
+      status: 'OK',
+      accessToken,
+      rawRefreshToken: newRawRefreshToken,
+      user,
+      membership,
+    };
+  });
+
+  if (outcome.status === 'INVALID') {
+    throw createHttpError(401, 'Invalid refresh token');
+  }
+
+  if (outcome.status === 'EXPIRED') {
+    throw createHttpError(401, 'Refresh token expired');
+  }
+
+  if (outcome.status === 'REUSE') {
+    await logSecurityEvent({
+      eventType: 'REFRESH_TOKEN_REUSE_DETECTED',
+      agencyId: outcome.agencyId,
+      userId: outcome.userId,
+      ipAddress: context.ipAddress,
+      metadata: { familyId: outcome.familyId },
+    });
+    throw createHttpError(401, 'Refresh token reuse detected; session revoked');
+  }
+
+  if (outcome.status === 'INACTIVE_MEMBERSHIP') {
+    throw createHttpError(403, 'Agency membership is suspended or inactive');
+  }
+
+  return {
+    accessToken: outcome.accessToken,
+    token: outcome.accessToken,
+    expiresIn: getAccessTokenExpiresIn(),
+    refreshToken: outcome.rawRefreshToken,
+    user: sanitizeUser(outcome.user, outcome.user.agencies, outcome.membership),
+  };
+};
+
+const logoutSession = async ({ rawRefreshToken, sessionId, context = {} }) => {
+  const now = new Date();
+  let revokedSession = null;
+
+  if (rawRefreshToken) {
+    const tokenHash = hashRefreshToken(rawRefreshToken);
+    const session = await prisma.sessions.findUnique({
+      where: { token_hash: tokenHash },
+    });
+    if (session && !session.revoked_at) {
+      await prisma.sessions.update({
+        where: { id: session.id },
+        data: { revoked_at: now, revoke_reason: 'USER_LOGOUT' },
+      });
+      revokedSession = session;
+    }
+  } else if (sessionId) {
+    const session = await prisma.sessions.findUnique({
+      where: { id: BigInt(sessionId) },
+    });
+    if (session && !session.revoked_at) {
+      await prisma.sessions.update({
+        where: { id: session.id },
+        data: { revoked_at: now, revoke_reason: 'USER_LOGOUT' },
+      });
+      revokedSession = session;
+    }
+  }
+
+  if (revokedSession) {
+    await logSecurityEvent({
+      eventType: 'LOGOUT',
+      agencyId: revokedSession.agency_id,
+      userId: revokedSession.user_id,
+      ipAddress: context.ipAddress,
+    });
+  }
+};
+
+const logoutAllSessions = async ({ userId, agencyId, context = {} }) => {
+  const now = new Date();
+  const result = await prisma.sessions.updateMany({
+    where: {
+      user_id: userId,
+      agency_id: agencyId,
+      revoked_at: null,
+    },
+    data: {
+      revoked_at: now,
+      revoke_reason: 'USER_LOGOUT_ALL',
+    },
+  });
+
+  await logSecurityEvent({
+    eventType: 'LOGOUT_ALL',
+    agencyId,
+    userId,
+    ipAddress: context.ipAddress,
+    metadata: { revokedCount: result.count },
+  });
+
+  return { revokedCount: result.count };
 };
 
 const getProfile = async (userId, agencyId) => {
@@ -127,6 +414,9 @@ const getProfile = async (userId, agencyId) => {
     },
     include: {
       agencies: true,
+      agency_memberships: {
+        where: { agency_id: agencyId },
+      },
     },
   });
 
@@ -134,22 +424,32 @@ const getProfile = async (userId, agencyId) => {
     throw createHttpError(404, 'User not found');
   }
 
-  return sanitizeUser(user, user.agencies);
+  return sanitizeUser(user, user.agencies, user.agency_memberships?.[0]);
 };
 
 const getAgencyUsers = async (agencyId) => {
   const users = await prisma.users.findMany({
     where: { agency_id: agencyId },
+    include: {
+      agency_memberships: {
+        where: { agency_id: agencyId },
+      },
+    },
     orderBy: { name: 'asc' },
   });
 
-  return users.map((user) => sanitizeUser(user));
+  return users.map((user) =>
+    sanitizeUser(user, null, user.agency_memberships?.[0])
+  );
 };
 
 export {
   registerAgencyAndAdmin,
   login,
+  refreshSession,
+  logoutSession,
+  logoutAllSessions,
   getProfile,
   getAgencyUsers,
-  getJwtSecret,
+  sanitizeUser,
 };

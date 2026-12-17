@@ -1,32 +1,55 @@
 import 'dotenv/config';
+import cookieParser from 'cookie-parser';
 import cors from 'cors';
+import express from 'express';
+import { getAllowedOrigins } from './config/env.js';
 import notFound from './middleware/notFound.middleware.js';
 import errorHandler from './middleware/error.middleware.js';
 import clientRoutes from './routes/client.routes.js';
 import taskRoutes from './routes/task.routes.js';
-import express from 'express';
-const app = express();
 import healthRoutes from './routes/health.routes.js';
 import authRoutes from './routes/auth.routes.js';
+
+const app = express();
+const allowedOrigins = getAllowedOrigins();
+
 app.use(
   cors({
-    origin: process.env.CORS_ORIGIN || 'http://localhost:5173',
+    origin: (origin, callback) => {
+      if (!origin || allowedOrigins.includes(origin)) {
+        return callback(null, true);
+      }
+      const err = new Error('Not allowed by CORS');
+      err.statusCode = 403;
+      return callback(err);
+    },
     credentials: true,
+    allowedHeaders: ['Content-Type', 'Authorization', 'X-CSRF-Token'],
+    methods: ['GET', 'POST', 'PATCH', 'PUT', 'DELETE', 'OPTIONS'],
   })
 );
-app.use(express.json());
-app.use(express.urlencoded({ extended: true }));
+app.use(cookieParser());
+app.use(express.json({ limit: '100kb' }));
+app.use(express.urlencoded({ extended: true, limit: '100kb' }));
+
+app.use('/api/v1/health', healthRoutes);
+app.use('/api/v1/auth', authRoutes);
+app.use('/api/v1', clientRoutes);
+app.use('/api/v1', taskRoutes);
 
 app.use('/api/health', healthRoutes);
 app.use('/api/auth', authRoutes);
 app.use('/api', clientRoutes);
 app.use('/api', taskRoutes);
+
 app.get('/', (req, res) => {
   res.status(200).json({
-    success:true,
+    success: true,
     message: 'Welcome to Client Task Tracker API',
   });
 });
+
 app.use(notFound);
 app.use(errorHandler);
+
 export default app;

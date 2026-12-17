@@ -4,6 +4,9 @@ const router = express.Router();
 import {
   register,
   login,
+  refresh,
+  logout,
+  logoutAll,
   getMe,
   getAgencyUsers,
 } from '../controllers/auth.controller.js';
@@ -16,6 +19,9 @@ import {
 
 router.post('/register', validate(registerSchema), register);
 router.post('/login', validate(loginSchema), login);
+router.post('/refresh', refresh);
+router.post('/logout', logout);
+router.post('/logout-all', authenticate, logoutAll);
 router.get('/me', authenticate, getMe);
 router.get('/users', authenticate, getAgencyUsers);
 

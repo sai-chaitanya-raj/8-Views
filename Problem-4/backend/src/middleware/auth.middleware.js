@@ -1,8 +1,8 @@
-import jwt from 'jsonwebtoken';
+import prisma from '../lib/prisma.js';
 import { createHttpError } from '../utils/parseId.js';
-import { getJwtSecret } from '../services/auth.service.js';
+import { verifyAccessToken } from '../utils/tokens.js';
 
-const authenticate = (req, res, next) => {
+const authenticate = async (req, res, next) => {
   const authHeader = req.headers.authorization;
   if (!authHeader || !authHeader.startsWith('Bearer ')) {
     return next(createHttpError(401, 'Authentication required'));
@@ -13,13 +13,55 @@ const authenticate = (req, res, next) => {
     return next(createHttpError(401, 'Authentication required'));
   }
 
+  let decoded;
   try {
-    const decoded = jwt.verify(token, getJwtSecret());
+    decoded = verifyAccessToken(token);
+  } catch {
+    return next(createHttpError(401, 'Invalid or expired authentication token'));
+  }
+
+  try {
+    const userId = BigInt(decoded.userId);
+    const agencyId = BigInt(decoded.agencyId);
+    const sessionId = BigInt(decoded.sid);
+
+    const session = await prisma.sessions.findFirst({
+      where: {
+        id: sessionId,
+        user_id: userId,
+        agency_id: agencyId,
+        revoked_at: null,
+        expires_at: { gt: new Date() },
+      },
+      include: {
+        users: {
+          include: {
+            agency_memberships: {
+              where: { agency_id: agencyId },
+            },
+          },
+        },
+      },
+    });
+
+    if (!session || !session.users) {
+      return next(createHttpError(401, 'Session has expired or been revoked'));
+    }
+
+    const membership = session.users.agency_memberships?.[0];
+    if (!membership || membership.status !== 'ACTIVE') {
+      return next(createHttpError(403, 'Agency membership is suspended or inactive'));
+    }
+
     req.user = {
-      userId: BigInt(decoded.userId),
-      agencyId: BigInt(decoded.agencyId),
-      role: decoded.role,
+      userId,
+      agencyId,
+      role: membership.role,
+      membershipStatus: membership.status,
+      emailVerified: Boolean(session.users.email_verified),
+      sessionId,
     };
+
     return next();
   } catch {
     return next(createHttpError(401, 'Invalid or expired authentication token'));
