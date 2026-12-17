@@ -6,6 +6,7 @@ import {
   addTaskDependency,
   removeTaskDependency,
 } from '../api/tasksApi';
+import { fetchAgencyUsers } from '../api/authApi';
 
 const STATUS_LABELS = {
   todo: 'To Do',
@@ -13,13 +14,19 @@ const STATUS_LABELS = {
   done: 'Done',
 };
 
-export default function ClientTasksView({ client, onBack }) {
+export default function ClientTasksView({ client, onBack, user }) {
+  const canManageTasks =
+    user?.role === 'ADMIN' || user?.role === 'MANAGER';
+  const isViewer = user?.role === 'VIEWER';
+
   const [tasks, setTasks] = useState([]);
+  const [agencyUsers, setAgencyUsers] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
   const [title, setTitle] = useState('');
   const [dueDate, setDueDate] = useState('');
+  const [assignedTo, setAssignedTo] = useState('');
   const [creating, setCreating] = useState(false);
   const [createError, setCreateError] = useState('');
   const [updatingId, setUpdatingId] = useState(null);
@@ -43,6 +50,13 @@ export default function ClientTasksView({ client, onBack }) {
     loadTasks();
   }, [loadTasks]);
 
+  useEffect(() => {
+    if (!canManageTasks) return;
+    fetchAgencyUsers()
+      .then((res) => setAgencyUsers(res.data || []))
+      .catch(() => setAgencyUsers([]));
+  }, [canManageTasks]);
+
   const handleCreateTask = async (e) => {
     e.preventDefault();
     setCreating(true);
@@ -51,10 +65,12 @@ export default function ClientTasksView({ client, onBack }) {
       await createTask(client.id, {
         title: title.trim(),
         due_date: dueDate || null,
+        ...(assignedTo ? { assigned_to: assignedTo } : {}),
         status: 'todo',
       });
       setTitle('');
       setDueDate('');
+      setAssignedTo('');
       await loadTasks();
     } catch (err) {
       setCreateError(err.message || 'Failed to create task.');
@@ -74,7 +90,6 @@ export default function ClientTasksView({ client, onBack }) {
           if (t.id === taskId) {
             return updatedTask;
           }
-          // Keep dependency status badges in sync across other tasks
           if (Array.isArray(t.dependencies) && t.dependencies.length > 0) {
             return {
               ...t,
@@ -122,6 +137,8 @@ export default function ClientTasksView({ client, onBack }) {
     }
   };
 
+  const userNameById = new Map(agencyUsers.map((u) => [u.id, u.name]));
+
   return (
     <section className="page-section">
       <div className="section-header">
@@ -140,41 +157,60 @@ export default function ClientTasksView({ client, onBack }) {
               {client.status}
             </span>
           </div>
-          <p className="subtitle">Manage tasks and prerequisites for {client.name}.</p>
+          <p className="subtitle">
+            Manage tasks and prerequisites for {client.name}.
+          </p>
         </div>
       </div>
 
-      <form onSubmit={handleCreateTask} className="inline-form-card">
-        {createError && (
-          <div className="alert alert-error" role="alert">
-            {createError}
+      {canManageTasks && (
+        <form onSubmit={handleCreateTask} className="inline-form-card">
+          {createError && (
+            <div className="alert alert-error" role="alert">
+              {createError}
+            </div>
+          )}
+          <div className="inline-form-grid-assign">
+            <label className="form-field">
+              <span>Task Title *</span>
+              <input
+                type="text"
+                value={title}
+                onChange={(e) => setTitle(e.target.value)}
+                placeholder="e.g. Prepare monthly analytics report"
+                required
+                maxLength={200}
+              />
+            </label>
+            <label className="form-field">
+              <span>Due Date</span>
+              <input
+                type="date"
+                value={dueDate}
+                onChange={(e) => setDueDate(e.target.value)}
+              />
+            </label>
+            <label className="form-field">
+              <span>Assign To</span>
+              <select
+                value={assignedTo}
+                onChange={(e) => setAssignedTo(e.target.value)}
+                aria-label="Assign task to"
+              >
+                <option value="">Unassigned</option>
+                {agencyUsers.map((member) => (
+                  <option key={member.id} value={member.id}>
+                    {member.name} ({member.role})
+                  </option>
+                ))}
+              </select>
+            </label>
+            <button type="submit" className="btn-primary" disabled={creating}>
+              {creating ? 'Adding...' : '+ Add Task'}
+            </button>
           </div>
-        )}
-        <div className="inline-form-grid">
-          <label className="form-field">
-            <span>Task Title *</span>
-            <input
-              type="text"
-              value={title}
-              onChange={(e) => setTitle(e.target.value)}
-              placeholder="e.g. Prepare monthly analytics report"
-              required
-              maxLength={200}
-            />
-          </label>
-          <label className="form-field">
-            <span>Due Date</span>
-            <input
-              type="date"
-              value={dueDate}
-              onChange={(e) => setDueDate(e.target.value)}
-            />
-          </label>
-          <button type="submit" className="btn-primary" disabled={creating}>
-            {creating ? 'Adding...' : '+ Add Task'}
-          </button>
-        </div>
-      </form>
+        </form>
+      )}
 
       {error && (
         <div className="alert alert-error" role="alert">
@@ -191,7 +227,10 @@ export default function ClientTasksView({ client, onBack }) {
         </div>
       ) : tasks.length === 0 ? (
         <div className="state-box">
-          <p>No tasks for this client yet. Add the first task above.</p>
+          <p>
+            No tasks for this client yet.
+            {canManageTasks ? ' Add the first task above.' : ''}
+          </p>
         </div>
       ) : (
         <div className="card-list">
@@ -202,6 +241,11 @@ export default function ClientTasksView({ client, onBack }) {
             const availablePrereqs = tasks.filter(
               (other) => other.id !== task.id && !currentDepIds.has(other.id)
             );
+            const canUpdateStatus =
+              canManageTasks ||
+              (!isViewer &&
+                user?.role === 'EMPLOYEE' &&
+                task.assigned_to === user?.id);
 
             return (
               <div key={task.id} className="task-card task-card-vertical">
@@ -217,24 +261,33 @@ export default function ClientTasksView({ client, onBack }) {
                       <span>
                         Due: {task.due_date ? task.due_date : 'No due date'}
                       </span>
+                      {task.assigned_to && (
+                        <span>
+                          Assigned:{' '}
+                          {userNameById.get(task.assigned_to) ||
+                            `User #${task.assigned_to}`}
+                        </span>
+                      )}
                     </div>
                   </div>
 
-                  <div className="card-actions">
-                    <select
-                      className="status-select"
-                      value={task.status}
-                      disabled={updatingId === task.id}
-                      onChange={(e) =>
-                        handleStatusChange(task.id, e.target.value)
-                      }
-                      aria-label={`Status for ${task.title}`}
-                    >
-                      <option value="todo">To Do</option>
-                      <option value="in_progress">In Progress</option>
-                      <option value="done">Done</option>
-                    </select>
-                  </div>
+                  {canUpdateStatus && (
+                    <div className="card-actions">
+                      <select
+                        className="status-select"
+                        value={task.status}
+                        disabled={updatingId === task.id}
+                        onChange={(e) =>
+                          handleStatusChange(task.id, e.target.value)
+                        }
+                        aria-label={`Status for ${task.title}`}
+                      >
+                        <option value="todo">To Do</option>
+                        <option value="in_progress">In Progress</option>
+                        <option value="done">Done</option>
+                      </select>
+                    </div>
+                  )}
                 </div>
 
                 <div className="task-deps-row">
@@ -247,17 +300,19 @@ export default function ClientTasksView({ client, onBack }) {
                           className={`dep-chip dep-chip-${dep.status}`}
                         >
                           {dep.title} ({STATUS_LABELS[dep.status] || dep.status})
-                          <button
-                            type="button"
-                            className="dep-remove-btn"
-                            title="Remove dependency"
-                            disabled={depBusyTaskId === task.id}
-                            onClick={() =>
-                              handleRemoveDependency(task.id, dep.id)
-                            }
-                          >
-                            ×
-                          </button>
+                          {canManageTasks && (
+                            <button
+                              type="button"
+                              className="dep-remove-btn"
+                              title="Remove dependency"
+                              disabled={depBusyTaskId === task.id}
+                              onClick={() =>
+                                handleRemoveDependency(task.id, dep.id)
+                              }
+                            >
+                              ×
+                            </button>
+                          )}
                         </span>
                       ))}
                     </div>
@@ -265,7 +320,7 @@ export default function ClientTasksView({ client, onBack }) {
                     <span className="muted">None</span>
                   )}
 
-                  {availablePrereqs.length > 0 && (
+                  {canManageTasks && availablePrereqs.length > 0 && (
                     <div className="dep-add-controls">
                       <select
                         className="dep-select"

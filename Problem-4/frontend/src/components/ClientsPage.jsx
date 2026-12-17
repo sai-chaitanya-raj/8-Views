@@ -9,7 +9,9 @@ import ClientFormModal from './ClientFormModal';
 
 const PAGE_SIZE = 10;
 
-export default function ClientsPage({ onSelectClient }) {
+export default function ClientsPage({ onSelectClient, user }) {
+  const canWrite = user?.role === 'ADMIN' || user?.role === 'MANAGER';
+  const canArchive = user?.role === 'ADMIN';
   const [clients, setClients] = useState([]);
   const [searchInput, setSearchInput] = useState('');
   const [appliedSearch, setAppliedSearch] = useState('');
@@ -119,9 +121,11 @@ export default function ClientsPage({ onSelectClient }) {
             Click a client to view and manage their tasks.
           </p>
         </div>
-        <button type="button" className="btn-primary" onClick={openCreateModal}>
-          + Add Client
-        </button>
+        {canWrite && (
+          <button type="button" className="btn-primary" onClick={openCreateModal}>
+            + Add Client
+          </button>
+        )}
       </div>
 
       <div className="toolbar">
@@ -180,14 +184,16 @@ export default function ClientsPage({ onSelectClient }) {
             </>
           ) : (
             <>
-              <p>No clients yet. Add your first client to get started.</p>
-              <button
-                type="button"
-                className="btn-primary"
-                onClick={openCreateModal}
-              >
-                + Add Client
-              </button>
+              <p>No clients yet.{canWrite ? ' Add your first client to get started.' : ''}</p>
+              {canWrite && (
+                <button
+                  type="button"
+                  className="btn-primary"
+                  onClick={openCreateModal}
+                >
+                  + Add Client
+                </button>
+              )}
             </>
           )}
         </div>
@@ -223,23 +229,29 @@ export default function ClientsPage({ onSelectClient }) {
                 </div>
               </div>
 
-              <div className="card-actions">
-                <button
-                  type="button"
-                  className="btn-secondary"
-                  onClick={(e) => openEditModal(e, client)}
-                >
-                  Edit
-                </button>
-                <button
-                  type="button"
-                  className="btn-danger-outline"
-                  onClick={(e) => handleArchiveClient(e, client)}
-                  disabled={archivingId === client.id}
-                >
-                  {archivingId === client.id ? 'Archiving...' : 'Archive'}
-                </button>
-              </div>
+              {(canWrite || canArchive) && (
+                <div className="card-actions">
+                  {canWrite && (
+                    <button
+                      type="button"
+                      className="btn-secondary"
+                      onClick={(e) => openEditModal(e, client)}
+                    >
+                      Edit
+                    </button>
+                  )}
+                  {canArchive && (
+                    <button
+                      type="button"
+                      className="btn-danger-outline"
+                      onClick={(e) => handleArchiveClient(e, client)}
+                      disabled={archivingId === client.id}
+                    >
+                      {archivingId === client.id ? 'Archiving...' : 'Archive'}
+                    </button>
+                  )}
+                </div>
+              )}
             </div>
           ))}
         </div>

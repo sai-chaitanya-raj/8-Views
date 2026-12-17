@@ -1,0 +1,274 @@
+import { describe, test, expect, vi, beforeEach } from 'vitest';
+import { render, screen, waitFor, fireEvent } from '@testing-library/react';
+import App from '../App';
+import {
+  apiRequest,
+  setAccessToken,
+  getAccessToken,
+  setUnauthorizedHandler,
+} from '../api/apiClient';
+
+const mockJsonResponse = (status, body) =>
+  Promise.resolve({
+    ok: status >= 200 && status < 300,
+    status,
+    json: () => Promise.resolve(body),
+  });
+
+describe('Frontend Authentication, Refresh, RBAC & Verification Flows', () => {
+  beforeEach(() => {
+    vi.restoreAllMocks();
+    setAccessToken(null);
+    setUnauthorizedHandler(null);
+    window.history.pushState({}, '', '/');
+    localStorage.clear();
+    sessionStorage.clear();
+  });
+
+  test('never stores tokens in localStorage and renders Sign In when initial refresh fails', async () => {
+    globalThis.fetch = vi.fn(() =>
+      mockJsonResponse(401, { success: false, message: 'No refresh cookie' })
+    );
+
+    render(<App />);
+
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: 'Sign In' })).toBeInTheDocument();
+    });
+    expect(localStorage.getItem('ctt_auth_token')).toBeNull();
+    expect(sessionStorage.getItem('ctt_auth_token')).toBeNull();
+  });
+
+  test('deduplicates concurrent 401 refreshes with single-flight lock and clears auth on refresh failure', async () => {
+    setAccessToken('expired-access-token');
+    let refreshCount = 0;
+    const onUnauth = vi.fn();
+    setUnauthorizedHandler(onUnauth);
+
+    globalThis.fetch = vi.fn((url, opts = {}) => {
+      if (url.endsWith('/auth/refresh')) {
+        refreshCount += 1;
+        return new Promise((resolve) =>
+          setTimeout(
+            () =>
+              resolve({
+                ok: true,
+                status: 200,
+                json: () =>
+                  Promise.resolve({
+                    success: true,
+                    data: { accessToken: 'fresh-access-token' },
+                  }),
+              }),
+            20
+          )
+        );
+      }
+
+      if (opts.headers?.Authorization === 'Bearer expired-access-token') {
+        return mockJsonResponse(401, { success: false, message: 'Expired' });
+      }
+      return mockJsonResponse(200, { success: true, data: { ok: true } });
+    });
+
+    const [r1, r2] = await Promise.all([
+      apiRequest('/clients'),
+      apiRequest('/tasks/overdue'),
+    ]);
+
+    expect(refreshCount).toBe(1);
+    expect(r1.data.ok).toBe(true);
+    expect(r2.data.ok).toBe(true);
+    expect(getAccessToken()).toBe('fresh-access-token');
+
+    globalThis.fetch = vi.fn(() =>
+      mockJsonResponse(401, { success: false, message: 'Revoked' })
+    );
+
+    await expect(apiRequest('/clients')).rejects.toThrow(/session has expired/i);
+    expect(onUnauth).toHaveBeenCalledTimes(1);
+    expect(getAccessToken()).toBeNull();
+  });
+
+  test('gates unverified user, supports resend verification, and verifies via /verify-email?token=...', async () => {
+    const unverifiedUser = {
+      id: '1',
+      agency_id: '10',
+      name: 'Unverified Admin',
+      email: 'unverified@agency.com',
+      role: 'ADMIN',
+      email_verified: false,
+      agency: { id: '10', name: 'Test Agency' },
+    };
+
+    globalThis.fetch = vi.fn((url) => {
+      if (url.endsWith('/auth/refresh')) {
+        return mockJsonResponse(200, {
+          success: true,
+          data: { accessToken: 'tok-1', user: unverifiedUser },
+        });
+      }
+      if (url.endsWith('/auth/resend-verification')) {
+        return mockJsonResponse(200, {
+          success: true,
+          message: 'Verification email sent.',
+        });
+      }
+      if (url.endsWith('/auth/verify-email')) {
+        return mockJsonResponse(200, {
+          success: true,
+          message: 'Email verified successfully.',
+          data: {
+            alreadyVerified: false,
+            user: { ...unverifiedUser, email_verified: true },
+          },
+        });
+      }
+      if (url.includes('/clients')) {
+        return mockJsonResponse(200, {
+          success: true,
+          data: [],
+          pagination: { total: 0, page: 1, limit: 10, totalPages: 1, hasNext: false, hasPrev: false },
+        });
+      }
+      return mockJsonResponse(200, { success: true, data: {} });
+    });
+
+    render(<App />);
+
+    await waitFor(() => {
+      expect(screen.getByText('Email Verification Required')).toBeInTheDocument();
+    });
+    expect(screen.queryByRole('button', { name: 'Clients' })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Resend Verification Email' }));
+    await waitFor(() => {
+      expect(screen.getByText('Verification email sent.')).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Enter Verification Token' }));
+    fireEvent.change(screen.getByPlaceholderText('Paste verification token from email'), {
+      target: { value: 'valid-verify-token-12345' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Verify Email' }));
+
+    await waitFor(() => {
+      expect(screen.getByText('Email verified successfully.')).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: /Back to Workspace/i }));
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: 'Clients' })).toBeInTheDocument();
+    });
+  });
+
+  test('supports forgot-password and reset-password flows via URL token', async () => {
+    window.history.pushState({}, '', '/forgot-password');
+    globalThis.fetch = vi.fn((url) => {
+      if (url.endsWith('/auth/refresh')) {
+        return mockJsonResponse(401, { success: false });
+      }
+      if (url.endsWith('/auth/forgot-password')) {
+        return mockJsonResponse(200, {
+          success: true,
+          message: 'If an account with that email exists, a password reset link has been sent.',
+        });
+      }
+      if (url.endsWith('/auth/reset-password')) {
+        return mockJsonResponse(200, {
+          success: true,
+          message: 'Password has been reset successfully.',
+        });
+      }
+      return mockJsonResponse(200, { success: true });
+    });
+
+    const { unmount } = render(<App />);
+
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: 'Forgot Password' })).toBeInTheDocument();
+    });
+
+    fireEvent.change(screen.getByPlaceholderText('you@agency.com'), {
+      target: { value: 'user@agency.com' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Send Reset Link' }));
+
+    await waitFor(() => {
+      expect(screen.getByText(/password reset link has been sent/i)).toBeInTheDocument();
+    });
+
+    unmount();
+    window.history.pushState({}, '', '/reset-password?token=reset-token-123456');
+    render(<App />);
+
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: 'Reset Password' })).toBeInTheDocument();
+    });
+
+    fireEvent.change(screen.getByPlaceholderText('Minimum 8 chars (letter + number)'), {
+      target: { value: 'NewPassword123!' },
+    });
+    fireEvent.change(screen.getByPlaceholderText('Re-enter new password'), {
+      target: { value: 'NewPassword123!' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Reset Password' }));
+
+    await waitFor(() => {
+      expect(screen.getByText('Password has been reset successfully.')).toBeInTheDocument();
+    });
+  });
+
+  test('enforces role-based navigation, unauthorized page for VIEWER on /team, and logout-all', async () => {
+    const viewerUser = {
+      id: '2',
+      agency_id: '10',
+      name: 'ReadOnly Viewer',
+      email: 'viewer@agency.com',
+      role: 'VIEWER',
+      email_verified: true,
+      agency: { id: '10', name: 'Test Agency' },
+    };
+
+    window.history.pushState({}, '', '/team');
+    globalThis.fetch = vi.fn((url) => {
+      if (url.endsWith('/auth/refresh')) {
+        return mockJsonResponse(200, {
+          success: true,
+          data: { accessToken: 'viewer-tok', user: viewerUser },
+        });
+      }
+      if (url.endsWith('/auth/logout-all')) {
+        return mockJsonResponse(200, { success: true });
+      }
+      if (url.includes('/clients')) {
+        return mockJsonResponse(200, {
+          success: true,
+          data: [{ id: '1', name: 'Acme', status: 'active' }],
+          pagination: { total: 1, page: 1, limit: 10, totalPages: 1, hasNext: false, hasPrev: false },
+        });
+      }
+      return mockJsonResponse(200, { success: true, data: {} });
+    });
+
+    render(<App />);
+
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: '403 — Unauthorized' })).toBeInTheDocument();
+    });
+    expect(screen.queryByRole('button', { name: 'Team' })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Back to Clients' }));
+    await waitFor(() => {
+      expect(screen.getByText('Acme')).toBeInTheDocument();
+    });
+    expect(screen.queryByRole('button', { name: '+ Add Client' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Archive' })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Logout All' }));
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: 'Sign In' })).toBeInTheDocument();
+    });
+    expect(getAccessToken()).toBeNull();
+  });
+});

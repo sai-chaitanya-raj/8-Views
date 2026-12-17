@@ -1,7 +1,11 @@
 import { useState } from 'react';
 import { loginUser, registerAgency } from '../api/authApi';
 
-export default function AuthPage({ onAuthSuccess }) {
+export default function AuthPage({
+  onAuthSuccess,
+  onNavigateForgotPassword,
+  onNavigateVerifyEmail,
+}) {
   const [mode, setMode] = useState('login');
   const [agencyName, setAgencyName] = useState('');
   const [name, setName] = useState('');
@@ -134,6 +138,23 @@ export default function AuthPage({ onAuthSuccess }) {
                 : 'Create Workspace'}
           </button>
         </form>
+
+        <div className="auth-footer-links">
+          <button
+            type="button"
+            className="btn-link"
+            onClick={onNavigateForgotPassword}
+          >
+            Forgot password?
+          </button>
+          <button
+            type="button"
+            className="btn-link"
+            onClick={onNavigateVerifyEmail}
+          >
+            Verify email
+          </button>
+        </div>
       </div>
     </div>
   );
