@@ -129,7 +129,7 @@ describe('Module 4: Email Verification Workflow', () => {
       .post('/api/v1/auth/resend-verification')
       .set('Authorization', `Bearer ${accessToken}`)
       .send({});
-    expect(failedResend.status).toBe(200);
+    expect(failedResend.status).toBe(502);
     const userStillUnverified = await prisma.users.findUnique({
       where: { id: BigInt(reg.body.data.user.id) },
     });

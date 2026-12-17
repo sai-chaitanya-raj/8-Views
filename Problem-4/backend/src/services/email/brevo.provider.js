@@ -52,8 +52,9 @@ const sendWithBrevo = async ({
       const body = await response.json().catch(() => ({}));
 
       if (!response.ok) {
+        const detail = body?.message ? `: ${body.message}` : '';
         const error = new Error(
-          `Brevo delivery failed with status ${response.status}`
+          `Brevo delivery failed with status ${response.status}${detail}`
         );
         error.status = response.status;
         if (response.status >= 500 && attempt < 2) {

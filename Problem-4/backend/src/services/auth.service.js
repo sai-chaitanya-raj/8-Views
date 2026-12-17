@@ -707,7 +707,7 @@ const updateMemberStatus = async ({
 const requestPasswordReset = async ({ email, agencyId, context = {} }) => {
   const genericResponse = {
     message:
-      'If an account with that email exists, a password reset link has been sent.',
+      'Password reset link has been sent.',
   };
 
   const where = { email };
@@ -1059,7 +1059,13 @@ const resendVerification = async ({
     if (user.email_verified) {
       return { message: 'Email address is already verified.' };
     }
-    await issueAndSendEmailVerification(user, context);
+    const sent = await issueAndSendEmailVerification(user, context);
+    if (!sent) {
+      throw createHttpError(
+        502,
+        'Unable to send verification email right now. Please check email delivery settings and try again.'
+      );
+    }
     return { message: 'Verification email sent.' };
   }
 

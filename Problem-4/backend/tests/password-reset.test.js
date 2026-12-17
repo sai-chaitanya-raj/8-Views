@@ -78,7 +78,7 @@ describe('Module 3: Secure Password Reset & Email Service', () => {
       .post('/api/v1/auth/forgot-password')
       .send({ email: 'does-not-exist@example.com' });
     expect(res.status).toBe(200);
-    expect(res.body.message).toMatch(/if an account/i);
+    expect(res.body.message).toMatch(/password reset link has been sent/i);
     expect(getCapturedEmails()).toHaveLength(0);
   });
 
