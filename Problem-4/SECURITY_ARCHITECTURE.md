@@ -26,7 +26,7 @@
 | View `/auth/me`, refresh, logout, recovery | Yes | Yes | Yes | Yes |
 | View agency team (`GET /auth/users`) | Yes | Yes (Read-only) | No (`403`) | No (`403`) |
 | Create users / change roles / suspend (`POST/PATCH /auth/users*`) | Yes | No (`403`) | No (`403`) | No (`403`) |
-| View active clients (`GET /clients`, `GET /clients/:id`) | Yes | Yes | Yes | Yes |
+| View active clients (`GET /clients`, `GET /clients/:id`) | Yes | Yes | Assigned only | Yes |
 | Create / edit active clients (`POST/PATCH /clients`) | Yes | Yes | No (`403`) | No (`403`) |
 | Archive / view archived / restore clients | Yes | No (`403`) | No (`403`) | No (`403`) |
 | View client tasks & overdue dashboard | Yes | Yes | Assigned only | Yes |

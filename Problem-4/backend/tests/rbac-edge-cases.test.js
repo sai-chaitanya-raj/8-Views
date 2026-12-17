@@ -515,4 +515,102 @@ describe('RBAC Edge Cases, Concurrency, Cross-Agency Isolation & Archival', () =
       .set('Authorization', `Bearer ${adminA.token}`);
     expect(overdueAfterRestore.body.data.some((t) => t.id === overdueTaskAId)).toBe(true);
   });
+
+  test('Employee client scoping shows only assigned clients and blocks unassigned/reassigned clients', async () => {
+    const empClientsInitial = await request(app)
+      .get('/api/v1/clients')
+      .set('Authorization', `Bearer ${employeeA.token}`);
+    expect(empClientsInitial.status).toBe(200);
+    expect(empClientsInitial.body.pagination.total).toBe(1);
+    expect(empClientsInitial.body.data.map((c) => c.id)).toEqual([clientAId]);
+    expect(empClientsInitial.body.data[0].assigned_task_count).toBe(2);
+
+    const empSearchOther = await request(app)
+      .get('/api/v1/clients?search=Beta')
+      .set('Authorization', `Bearer ${employeeA.token}`);
+    expect(empSearchOther.status).toBe(200);
+    expect(empSearchOther.body.data).toEqual([]);
+
+    expect(
+      (
+        await request(app)
+          .get(`/api/v1/clients/${clientAId}`)
+          .set('Authorization', `Bearer ${employeeA.token}`)
+      ).status
+    ).toBe(200);
+
+    expect(
+      (
+        await request(app)
+          .get(`/api/v1/clients/${clientA2Id}`)
+          .set('Authorization', `Bearer ${employeeA.token}`)
+      ).status
+    ).toBe(403);
+
+    expect(
+      (
+        await request(app)
+          .get(`/api/v1/clients/${clientA2Id}/tasks`)
+          .set('Authorization', `Bearer ${employeeA.token}`)
+      ).status
+    ).toBe(403);
+
+    expect(
+      (
+        await request(app)
+          .get(`/api/v1/clients/${clientBId}`)
+          .set('Authorization', `Bearer ${employeeA.token}`)
+      ).status
+    ).toBe(404);
+
+    const viewerClients = await request(app)
+      .get('/api/v1/clients')
+      .set('Authorization', `Bearer ${viewerA.token}`);
+    expect(viewerClients.status).toBe(200);
+    expect(viewerClients.body.data.map((c) => c.id)).toEqual(
+      expect.arrayContaining([clientAId, clientA2Id])
+    );
+
+    await request(app)
+      .patch(`/api/v1/tasks/${clientA2TaskId}`)
+      .set('Authorization', `Bearer ${managerA.token}`)
+      .send({ assigned_to: employeeA.user.id });
+
+    const empAfterAssign = await request(app)
+      .get('/api/v1/clients')
+      .set('Authorization', `Bearer ${employeeA.token}`);
+    expect(empAfterAssign.body.pagination.total).toBe(2);
+    expect(empAfterAssign.body.data.map((c) => c.id)).toEqual(
+      expect.arrayContaining([clientAId, clientA2Id])
+    );
+
+    await request(app)
+      .patch(`/api/v1/tasks/${clientA2TaskId}/status`)
+      .set('Authorization', `Bearer ${employeeA.token}`)
+      .send({ status: 'done' });
+
+    const empAfterDone = await request(app)
+      .get(`/api/v1/clients/${clientA2Id}`)
+      .set('Authorization', `Bearer ${employeeA.token}`);
+    expect(empAfterDone.status).toBe(200);
+
+    await request(app)
+      .patch(`/api/v1/tasks/${clientA2TaskId}`)
+      .set('Authorization', `Bearer ${managerA.token}`)
+      .send({ assigned_to: null });
+
+    const empAfterUnassign = await request(app)
+      .get('/api/v1/clients')
+      .set('Authorization', `Bearer ${employeeA.token}`);
+    expect(empAfterUnassign.body.pagination.total).toBe(1);
+    expect(empAfterUnassign.body.data.map((c) => c.id)).toEqual([clientAId]);
+
+    expect(
+      (
+        await request(app)
+          .get(`/api/v1/clients/${clientA2Id}`)
+          .set('Authorization', `Bearer ${employeeA.token}`)
+      ).status
+    ).toBe(403);
+  });
 });

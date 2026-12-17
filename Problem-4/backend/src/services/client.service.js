@@ -1,6 +1,7 @@
 
 import prisma from '../lib/prisma.js';
 import { createHttpError } from '../utils/parseId.js';
+import { ROLES } from '../config/permissions.js';
 
 const findClientOrThrow = async (agencyId, clientId) => {
   const client = await prisma.clients.findFirst({
@@ -17,7 +18,7 @@ const findClientOrThrow = async (agencyId, clientId) => {
   return client;
 };
 
-const findActiveClientOrThrow = async (agencyId, clientId) => {
+const findActiveClientOrThrow = async (agencyId, clientId, actor = null) => {
   const client = await prisma.clients.findFirst({
     where: {
       id: clientId,
@@ -30,18 +31,46 @@ const findActiveClientOrThrow = async (agencyId, clientId) => {
     throw createHttpError(404, 'Client not found');
   }
 
+  if (actor?.role === ROLES.EMPLOYEE) {
+    const assignedTask = await prisma.tasks.findFirst({
+      where: {
+        agency_id: agencyId,
+        client_id: clientId,
+        assigned_to: actor.userId,
+      },
+      select: { id: true },
+    });
+
+    if (!assignedTask) {
+      throw createHttpError(
+        403,
+        'You can only access clients with tasks assigned to you'
+      );
+    }
+  }
+
   return client;
 };
 
 const listClientsByArchiveState = async (
   agencyId,
   archived,
-  { search, status, page = 1, limit = 20 } = {}
+  { search, status, page = 1, limit = 20 } = {},
+  actor = null
 ) => {
   const where = {
     agency_id: agencyId,
     archived_at: archived ? { not: null } : null,
   };
+
+  if (!archived && actor?.role === ROLES.EMPLOYEE) {
+    where.tasks = {
+      some: {
+        agency_id: agencyId,
+        assigned_to: actor.userId,
+      },
+    };
+  }
 
   if (search) {
     where.name = {
@@ -68,10 +97,30 @@ const listClientsByArchiveState = async (
     prisma.clients.count({ where }),
   ]);
 
+  let enrichedClients = clients;
+  if (!archived && actor?.role === ROLES.EMPLOYEE && clients.length > 0) {
+    const taskCounts = await prisma.tasks.groupBy({
+      by: ['client_id'],
+      where: {
+        agency_id: agencyId,
+        client_id: { in: clients.map((c) => c.id) },
+        assigned_to: actor.userId,
+      },
+      _count: { _all: true },
+    });
+    const countMap = new Map(
+      taskCounts.map((row) => [row.client_id.toString(), row._count._all])
+    );
+    enrichedClients = clients.map((client) => ({
+      ...client,
+      assigned_task_count: countMap.get(client.id.toString()) || 0,
+    }));
+  }
+
   const totalPages = Math.max(1, Math.ceil(total / limit));
 
   return {
-    clients,
+    clients: enrichedClients,
     pagination: {
       total,
       page,
@@ -83,16 +132,16 @@ const listClientsByArchiveState = async (
   };
 };
 
-const getClients = async (agencyId, filters = {}) => {
-  return listClientsByArchiveState(agencyId, false, filters);
+const getClients = async (agencyId, filters = {}, actor = null) => {
+  return listClientsByArchiveState(agencyId, false, filters, actor);
 };
 
 const getArchivedClients = async (agencyId, filters = {}) => {
   return listClientsByArchiveState(agencyId, true, filters);
 };
 
-const getClientById = async (agencyId, clientId) => {
-  return findActiveClientOrThrow(agencyId, clientId);
+const getClientById = async (agencyId, clientId, actor = null) => {
+  return findActiveClientOrThrow(agencyId, clientId, actor);
 };
 
 const createClient = async (agencyId, clientData) => {

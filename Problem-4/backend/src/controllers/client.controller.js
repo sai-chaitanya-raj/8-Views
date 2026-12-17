@@ -12,12 +12,16 @@ const getClients = async (req, res, next) => {
     const agencyId = req.user.agencyId;
     const { search, status, page, limit } = req.validatedQuery || {};
 
-    const result = await clientService.getClients(agencyId, {
-      search: search || undefined,
-      status: status || undefined,
-      page,
-      limit,
-    });
+    const result = await clientService.getClients(
+      agencyId,
+      {
+        search: search || undefined,
+        status: status || undefined,
+        page,
+        limit,
+      },
+      req.user
+    );
 
     res.status(200).json({
       success: true,
@@ -58,7 +62,11 @@ const getClientById = async (req, res, next) => {
     const agencyId = req.user.agencyId;
     const clientId = parseId(req.params.clientId, 'clientId');
 
-    const client = await clientService.getClientById(agencyId, clientId);
+    const client = await clientService.getClientById(
+      agencyId,
+      clientId,
+      req.user
+    );
 
     res.status(200).json({
       success: true,

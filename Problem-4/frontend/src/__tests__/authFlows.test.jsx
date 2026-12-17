@@ -587,4 +587,60 @@ describe('Frontend Authentication, Refresh, RBAC & Verification Flows', () => {
     expect(emailInput).not.toHaveAttribute('readonly');
     expect(passwordInput).not.toHaveAttribute('readonly');
   });
+
+  test('EMPLOYEE sees assigned_task_count badge and clear empty state when no clients have assigned tasks', async () => {
+    const empUser = {
+      id: '4',
+      agency_id: '10',
+      name: 'Worker User',
+      email: 'worker@agency.com',
+      role: 'EMPLOYEE',
+      email_verified: true,
+      agency: { id: '10', name: 'Test Agency' },
+    };
+
+    let returnEmpty = false;
+    globalThis.fetch = vi.fn((url) => {
+      if (url.endsWith('/auth/refresh')) {
+        return mockJsonResponse(200, {
+          success: true,
+          data: { accessToken: 'emp-tok', user: empUser },
+        });
+      }
+      if (url.includes('/clients')) {
+        return mockJsonResponse(200, {
+          success: true,
+          data: returnEmpty
+            ? []
+            : [{ id: '1', name: 'Acme', status: 'active', assigned_task_count: 2 }],
+          pagination: {
+            total: returnEmpty ? 0 : 1,
+            page: 1,
+            limit: 10,
+            totalPages: 1,
+            hasNext: false,
+            hasPrev: false,
+          },
+        });
+      }
+      return mockJsonResponse(200, { success: true, data: {} });
+    });
+
+    const { unmount } = render(<App />);
+    await waitFor(() => {
+      expect(screen.getByText('2 tasks')).toBeInTheDocument();
+      expect(
+        screen.getByText('Showing clients with tasks assigned to you.')
+      ).toBeInTheDocument();
+    });
+
+    unmount();
+    returnEmpty = true;
+    render(<App />);
+    await waitFor(() => {
+      expect(
+        screen.getByText('No clients have tasks assigned to you yet.')
+      ).toBeInTheDocument();
+    });
+  });
 });

@@ -50,6 +50,7 @@ export default function ClientTasksView({ client, onBack, user }) {
       const response = await fetchClientTasks(client.id);
       setTasks(response.data || []);
     } catch (err) {
+      setTasks([]);
       setError(err.message || 'Failed to load tasks.');
     } finally {
       setLoading(false);

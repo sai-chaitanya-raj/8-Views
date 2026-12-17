@@ -136,7 +136,7 @@ const mapTaskWithDependencies = (task) => {
 };
 
 const getTasksByClient = async (agencyId, clientId, actor = null) => {
-  await findActiveClientOrThrow(agencyId, clientId);
+  await findActiveClientOrThrow(agencyId, clientId, actor);
 
   const where = {
     agency_id: agencyId,

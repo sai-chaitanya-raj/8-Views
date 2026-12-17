@@ -8,11 +8,12 @@ import {
   restoreClient,
 } from '../api/clientsApi';
 import ClientFormModal from './ClientFormModal';
-import { PERMISSION_KEYS, hasPermission } from '../utils/permissions';
+import { ROLES, PERMISSION_KEYS, hasPermission } from '../utils/permissions';
 
 const PAGE_SIZE = 10;
 
 export default function ClientsPage({ onSelectClient, user }) {
+  const isEmployee = user?.role === ROLES.EMPLOYEE;
   const canWrite = hasPermission(user, PERMISSION_KEYS.CLIENT_CREATE);
   const canEdit = hasPermission(user, PERMISSION_KEYS.CLIENT_UPDATE);
   const canArchive = hasPermission(user, PERMISSION_KEYS.CLIENT_ARCHIVE);
@@ -151,7 +152,9 @@ export default function ClientsPage({ onSelectClient, user }) {
           <p className="subtitle">
             {effectiveViewMode === 'archived'
               ? 'Restore archived clients when work resumes.'
-              : 'Click a client to view and manage their tasks.'}
+              : isEmployee
+                ? 'Showing clients with tasks assigned to you.'
+                : 'Click a client to view and manage their tasks.'}
           </p>
         </div>
         {canWrite && effectiveViewMode === 'active' && (
@@ -231,7 +234,12 @@ export default function ClientsPage({ onSelectClient, user }) {
             </>
           ) : (
             <>
-              <p>No clients yet.{canWrite ? ' Add your first client to get started.' : ''}</p>
+              <p>
+                {isEmployee
+                  ? 'No clients have tasks assigned to you yet.'
+                  : 'No clients yet.'}
+                {canWrite ? ' Add your first client to get started.' : ''}
+              </p>
               {canWrite && (
                 <button
                   type="button"
@@ -272,6 +280,13 @@ export default function ClientsPage({ onSelectClient, user }) {
                     <span className={`badge badge-${client.status}`}>
                       {client.status}
                     </span>
+                    {!isArchivedView &&
+                      client.assigned_task_count !== undefined && (
+                        <span className="badge badge-todo">
+                          {client.assigned_task_count}{' '}
+                          {client.assigned_task_count === 1 ? 'task' : 'tasks'}
+                        </span>
+                      )}
                     {isArchivedView && (
                       <span className="badge badge-overdue">Archived</span>
                     )}
