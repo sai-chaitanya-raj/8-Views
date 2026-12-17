@@ -8,6 +8,123 @@ import {
 } from '../config/permissions.js';
 
 const CLIENT_FILTER_CAP = 50;
+const RELATION_LOOKUP_CHUNK_SIZE = 2000;
+
+const chunkIds = (ids, chunkSize = RELATION_LOOKUP_CHUNK_SIZE) => {
+  const chunks = [];
+  for (let i = 0; i < ids.length; i += chunkSize) {
+    chunks.push(ids.slice(i, i + chunkSize));
+  }
+  return chunks;
+};
+
+const hydrateTaskRelations = async (
+  agencyId,
+  scalarTasks,
+  seedClients = [],
+  seedMemberships = []
+) => {
+  if (scalarTasks.length === 0) {
+    return [];
+  }
+
+  const clientMap = new Map();
+  for (const client of seedClients) {
+    clientMap.set(client.id.toString(), {
+      id: client.id,
+      name: client.name,
+      status: client.status,
+    });
+  }
+
+  const userMap = new Map();
+  for (const membership of seedMemberships) {
+    if (membership?.users) {
+      userMap.set(membership.users.id.toString(), {
+        id: membership.users.id,
+        name: membership.users.name,
+      });
+    }
+  }
+
+  const missingClientIds = [];
+  const seenMissingClients = new Set();
+  const missingUserIds = [];
+  const seenMissingUsers = new Set();
+
+  for (const task of scalarTasks) {
+    const clientKey = task.client_id.toString();
+    if (!clientMap.has(clientKey) && !seenMissingClients.has(clientKey)) {
+      seenMissingClients.add(clientKey);
+      missingClientIds.push(task.client_id);
+    }
+    if (task.assigned_to) {
+      const userKey = task.assigned_to.toString();
+      if (!userMap.has(userKey) && !seenMissingUsers.has(userKey)) {
+        seenMissingUsers.add(userKey);
+        missingUserIds.push(task.assigned_to);
+      }
+    }
+  }
+
+  const lookupPromises = [];
+
+  for (const idChunk of chunkIds(missingClientIds)) {
+    lookupPromises.push(
+      prisma.clients
+        .findMany({
+          where: {
+            agency_id: agencyId,
+            archived_at: null,
+            id: { in: idChunk },
+          },
+          select: {
+            id: true,
+            name: true,
+            status: true,
+          },
+        })
+        .then((rows) => {
+          for (const row of rows) {
+            clientMap.set(row.id.toString(), row);
+          }
+        })
+    );
+  }
+
+  for (const idChunk of chunkIds(missingUserIds)) {
+    lookupPromises.push(
+      prisma.users
+        .findMany({
+          where: {
+            agency_id: agencyId,
+            id: { in: idChunk },
+          },
+          select: {
+            id: true,
+            name: true,
+          },
+        })
+        .then((rows) => {
+          for (const row of rows) {
+            userMap.set(row.id.toString(), row);
+          }
+        })
+    );
+  }
+
+  if (lookupPromises.length > 0) {
+    await Promise.all(lookupPromises);
+  }
+
+  return scalarTasks.map((task) => ({
+    ...task,
+    clients: clientMap.get(task.client_id.toString()) || null,
+    users_tasks_assigned_to_agency_idTousers: task.assigned_to
+      ? userMap.get(task.assigned_to.toString()) || null
+      : null,
+  }));
+};
 
 const assertAuthorizedCalendarFilters = async (
   agencyId,
@@ -179,7 +296,7 @@ const getCalendarEvents = async (agencyId, actor, filters) => {
         status: MEMBERSHIP_STATUSES.ACTIVE,
       };
 
-  const [tasks, filterClients, totalClients, filterMemberships] =
+  const [scalarTasks, filterClients, totalClients, filterMemberships] =
     await Promise.all([
       prisma.tasks.findMany({
         where,
@@ -192,19 +309,6 @@ const getCalendarEvents = async (agencyId, actor, filters) => {
           client_id: true,
           assigned_to: true,
           updated_at: true,
-          clients: {
-            select: {
-              id: true,
-              name: true,
-              status: true,
-            },
-          },
-          users_tasks_assigned_to_agency_idTousers: {
-            select: {
-              id: true,
-              name: true,
-            },
-          },
         },
         orderBy: [{ due_date: 'asc' }, { id: 'desc' }],
       }),
@@ -233,6 +337,13 @@ const getCalendarEvents = async (agencyId, actor, filters) => {
         orderBy: [{ user_id: 'asc' }],
       }),
     ]);
+
+  const tasks = await hydrateTaskRelations(
+    agencyId,
+    scalarTasks,
+    filterClients,
+    filterMemberships
+  );
 
   const now = new Date();
   const todayIso = new Date(
