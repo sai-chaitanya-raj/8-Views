@@ -24,6 +24,7 @@ const buildLimiter = ({
   defaultMax,
   testDefaultMax = 500,
   skipSuccessfulRequests = false,
+  skip,
   message = 'Too many requests, please try again later.',
 }) => {
   const store = createLimiterStore();
@@ -35,6 +36,7 @@ const buildLimiter = ({
     standardHeaders: 'draft-8',
     legacyHeaders: false,
     skipSuccessfulRequests,
+    ...(typeof skip === 'function' ? { skip } : {}),
     store,
     keyGenerator: (req) => getClientIp(req) || 'unknown',
     handler: async (req, res) => {
@@ -60,8 +62,9 @@ const globalRateLimiter = buildLimiter({
   windowEnvKey: 'RATE_LIMIT_WINDOW_MS',
   defaultWindowMs: 15 * 60 * 1000,
   maxEnvKey: 'RATE_LIMIT_GLOBAL_MAX',
-  defaultMax: 300,
+  defaultMax: 1500,
   testDefaultMax: 5000,
+  skip: (req) => req.path === '/api/health' || req.path === '/api/v1/health',
 });
 
 const loginRateLimiter = buildLimiter({

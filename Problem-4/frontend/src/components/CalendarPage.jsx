@@ -116,6 +116,7 @@ export default function CalendarPage({ user }) {
   const unscheduledSeqRef = useRef(0);
   const pendingDropIdsRef = useRef(new Set());
   const modalOpenRef = useRef(false);
+  const lastFocusReloadRef = useRef(0);
 
   useEffect(() => {
     modalOpenRef.current = Boolean(modalState);
@@ -248,12 +249,17 @@ export default function CalendarPage({ user }) {
       return undefined;
     }
 
+    const FOCUS_RELOAD_COOLDOWN_MS = 15000;
+
     const handleVisibilityOrFocus = () => {
+      const now = Date.now();
       if (
         document.visibilityState === 'visible' &&
         !modalOpenRef.current &&
-        pendingDropIdsRef.current.size === 0
+        pendingDropIdsRef.current.size === 0 &&
+        now - lastFocusReloadRef.current >= FOCUS_RELOAD_COOLDOWN_MS
       ) {
+        lastFocusReloadRef.current = now;
         triggerReload();
       }
     };

@@ -83,7 +83,9 @@ export async function refreshAccessToken() {
 
     const data = await parseJsonSafe(response);
     if (!response.ok || !data?.data?.accessToken) {
-      setAccessToken(null);
+      if (response.status === 401 || response.status === 403) {
+        setAccessToken(null);
+      }
       const err = new Error(extractErrorMessage(data, response.status));
       err.status = response.status;
       throw err;
@@ -135,7 +137,10 @@ export async function apiRequest(endpoint, options = {}) {
     try {
       await refreshAccessToken();
       return apiRequest(endpoint, { ...options, _isRetry: true });
-    } catch {
+    } catch (refreshErr) {
+      if (refreshErr?.status === 429 || !refreshErr?.status) {
+        throw refreshErr;
+      }
       setAccessToken(null);
       if (unauthorizedHandler) {
         unauthorizedHandler();

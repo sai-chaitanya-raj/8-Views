@@ -643,4 +643,34 @@ describe('Frontend Authentication, Refresh, RBAC & Verification Flows', () => {
       ).toBeInTheDocument();
     });
   });
+
+  test('does not wipe session when refresh returns 429 rate-limit and offers Retry Session on reload', async () => {
+    setAccessToken('existing-access-token');
+    const onUnauth = vi.fn();
+    setUnauthorizedHandler(onUnauth);
+
+    globalThis.fetch = vi.fn((url) => {
+      if (url.endsWith('/auth/refresh')) {
+        return mockJsonResponse(429, {
+          success: false,
+          message: 'Too many requests, please try again later.',
+        });
+      }
+      return mockJsonResponse(401, { success: false, message: 'Expired' });
+    });
+
+    await expect(apiRequest('/clients')).rejects.toThrow(
+      /Too many requests/i
+    );
+    expect(onUnauth).not.toHaveBeenCalled();
+    expect(getAccessToken()).toBe('existing-access-token');
+
+    render(<App />);
+    await waitFor(() => {
+      expect(
+        screen.getByRole('heading', { name: 'Session Temporarily Paused' })
+      ).toBeInTheDocument();
+    });
+    expect(screen.getByRole('button', { name: 'Retry Session' })).toBeInTheDocument();
+  });
 });

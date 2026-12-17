@@ -44,6 +44,7 @@ export default function App() {
   const [routeToken, setRouteToken] = useState(initialRoute.token);
   const [user, setUser] = useState(null);
   const [checkingAuth, setCheckingAuth] = useState(true);
+  const [sessionRestoreError, setSessionRestoreError] = useState('');
   const [selectedClient, setSelectedClient] = useState(null);
   const [resendMessage, setResendMessage] = useState('');
   const [resendError, setResendError] = useState('');
@@ -78,6 +79,7 @@ export default function App() {
   const clearAuthState = useCallback(() => {
     setAccessToken(null);
     setUser(null);
+    setSessionRestoreError('');
     setSelectedClient(null);
     setResendMessage('');
     setResendError('');
@@ -100,6 +102,33 @@ export default function App() {
     return () => window.removeEventListener('popstate', onPopState);
   }, []);
 
+  const handleRestoreError = useCallback((err) => {
+    if (err?.status === 401 || err?.status === 403) {
+      setAccessToken(null);
+      setUser(null);
+    } else {
+      setSessionRestoreError(
+        err?.message ||
+          'Unable to restore your session right now. Please try again.'
+      );
+    }
+  }, []);
+
+  const restoreSession = useCallback(async () => {
+    setCheckingAuth(true);
+    setSessionRestoreError('');
+    try {
+      const data = await refreshSession();
+      if (data?.user) {
+        setUser(data.user);
+      }
+    } catch (err) {
+      handleRestoreError(err);
+    } finally {
+      setCheckingAuth(false);
+    }
+  }, [handleRestoreError]);
+
   useEffect(() => {
     clearLegacyStorage();
     let active = true;
@@ -108,12 +137,12 @@ export default function App() {
       .then((data) => {
         if (active && data?.user) {
           setUser(data.user);
+          setSessionRestoreError('');
         }
       })
-      .catch(() => {
+      .catch((err) => {
         if (active) {
-          setAccessToken(null);
-          setUser(null);
+          handleRestoreError(err);
         }
       })
       .finally(() => {
@@ -125,7 +154,7 @@ export default function App() {
     return () => {
       active = false;
     };
-  }, []);
+  }, [handleRestoreError]);
 
   const handleAuthSuccess = (data) => {
     const token = data?.accessToken || data?.token;
@@ -214,6 +243,35 @@ export default function App() {
     }
 
     if (!user) {
+      if (sessionRestoreError) {
+        return (
+          <div className="auth-container">
+            <div className="auth-card">
+              <h1>Session Temporarily Paused</h1>
+              <div className="alert alert-error" role="alert">
+                {sessionRestoreError}
+              </div>
+              <div className="card-actions">
+                <button
+                  type="button"
+                  className="btn-primary"
+                  onClick={restoreSession}
+                >
+                  Retry Session
+                </button>
+                <button
+                  type="button"
+                  className="btn-secondary"
+                  onClick={() => setSessionRestoreError('')}
+                >
+                  Go to Sign In
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      }
+
       return (
         <AuthPage
           onAuthSuccess={handleAuthSuccess}
