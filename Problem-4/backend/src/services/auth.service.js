@@ -584,6 +584,26 @@ const createAgencyUser = async (
   return sanitizeUser(created.user, null, created.membership);
 };
 
+const assertRemainingActiveAdmin = async (
+  tx,
+  agencyId,
+  excludedUserId,
+  message
+) => {
+  const remainingAdmins = await tx.agency_memberships.count({
+    where: {
+      agency_id: agencyId,
+      role: 'ADMIN',
+      status: 'ACTIVE',
+      user_id: { not: excludedUserId },
+    },
+  });
+
+  if (remainingAdmins === 0) {
+    throw createHttpError(400, message);
+  }
+};
+
 const updateMemberRole = async ({
   agencyId,
   targetUserId,
@@ -591,35 +611,32 @@ const updateMemberRole = async ({
   role,
   context = {},
 }) => {
-  const membership = await prisma.agency_memberships.findUnique({
-    where: {
-      user_id_agency_id: {
-        user_id: targetUserId,
-        agency_id: agencyId,
-      },
-    },
-    include: { users: true },
-  });
-
-  if (!membership) {
-    throw createHttpError(404, 'User not found in this agency');
-  }
-
-  if (targetUserId === actorUserId && role !== 'ADMIN') {
-    const otherAdmins = await prisma.agency_memberships.count({
-      where: {
-        agency_id: agencyId,
-        role: 'ADMIN',
-        status: 'ACTIVE',
-        user_id: { not: actorUserId },
-      },
-    });
-    if (otherAdmins === 0) {
-      throw createHttpError(400, 'Cannot demote the last active agency admin');
-    }
-  }
-
   const updated = await prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT id FROM agencies WHERE id = ${agencyId} FOR UPDATE`;
+
+    const membership = await tx.agency_memberships.findUnique({
+      where: {
+        user_id_agency_id: {
+          user_id: targetUserId,
+          agency_id: agencyId,
+        },
+      },
+      include: { users: true },
+    });
+
+    if (!membership) {
+      throw createHttpError(404, 'User not found in this agency');
+    }
+
+    if (membership.role === 'ADMIN' && role !== 'ADMIN') {
+      await assertRemainingActiveAdmin(
+        tx,
+        agencyId,
+        targetUserId,
+        'Cannot demote the last active agency admin'
+      );
+    }
+
     const updatedMembership = await tx.agency_memberships.update({
       where: { id: membership.id },
       data: { role, updated_at: new Date() },
@@ -655,22 +672,33 @@ const updateMemberStatus = async ({
     throw createHttpError(400, 'You cannot suspend your own membership');
   }
 
-  const membership = await prisma.agency_memberships.findUnique({
-    where: {
-      user_id_agency_id: {
-        user_id: targetUserId,
-        agency_id: agencyId,
-      },
-    },
-    include: { users: true },
-  });
-
-  if (!membership) {
-    throw createHttpError(404, 'User not found in this agency');
-  }
-
   const now = new Date();
   const updated = await prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT id FROM agencies WHERE id = ${agencyId} FOR UPDATE`;
+
+    const membership = await tx.agency_memberships.findUnique({
+      where: {
+        user_id_agency_id: {
+          user_id: targetUserId,
+          agency_id: agencyId,
+        },
+      },
+      include: { users: true },
+    });
+
+    if (!membership) {
+      throw createHttpError(404, 'User not found in this agency');
+    }
+
+    if (status === 'SUSPENDED' && membership.role === 'ADMIN') {
+      await assertRemainingActiveAdmin(
+        tx,
+        agencyId,
+        targetUserId,
+        'Cannot suspend the last active agency admin'
+      );
+    }
+
     const updatedMembership = await tx.agency_memberships.update({
       where: { id: membership.id },
       data: { status, updated_at: now },
@@ -690,7 +718,7 @@ const updateMemberStatus = async ({
       });
     }
 
-    return updatedMembership;
+    return { users: membership.users, updatedMembership };
   });
 
   await logSecurityEvent({
@@ -701,7 +729,7 @@ const updateMemberStatus = async ({
     metadata: { targetUserId: targetUserId.toString(), status },
   });
 
-  return sanitizeUser(membership.users, null, updated);
+  return sanitizeUser(updated.users, null, updated.updatedMembership);
 };
 
 const requestPasswordReset = async ({ email, agencyId, context = {} }) => {

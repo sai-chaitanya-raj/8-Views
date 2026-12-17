@@ -19,14 +19,14 @@ import {
 } from '../controllers/auth.controller.js';
 import validate from '../middleware/validate.middleware.js';
 import authenticate from '../middleware/auth.middleware.js';
-import { authorizeRoles } from '../middleware/rbac.middleware.js';
+import { authorizePermissions } from '../middleware/rbac.middleware.js';
 import { requireVerifiedEmail } from '../middleware/verified.middleware.js';
 import {
   loginRateLimiter,
   passwordResetRateLimiter,
   verifyResendRateLimiter,
 } from '../middleware/rateLimit.middleware.js';
-import { PERMISSIONS } from '../config/permissions.js';
+import { PERMISSION_KEYS } from '../config/permissions.js';
 import {
   registerSchema,
   loginSchema,
@@ -68,14 +68,14 @@ router.get(
   '/users',
   authenticate,
   requireVerifiedEmail,
-  authorizeRoles(...PERMISSIONS.USERS_READ),
+  authorizePermissions(PERMISSION_KEYS.TEAM_READ),
   getAgencyUsers
 );
 router.post(
   '/users',
   authenticate,
   requireVerifiedEmail,
-  authorizeRoles(...PERMISSIONS.USERS_MANAGE),
+  authorizePermissions(PERMISSION_KEYS.TEAM_INVITE),
   validate(createAgencyUserSchema),
   createAgencyUser
 );
@@ -83,7 +83,7 @@ router.patch(
   '/users/:userId/role',
   authenticate,
   requireVerifiedEmail,
-  authorizeRoles(...PERMISSIONS.USERS_MANAGE),
+  authorizePermissions(PERMISSION_KEYS.TEAM_ROLE_UPDATE),
   validate(updateMemberRoleSchema),
   updateMemberRole
 );
@@ -91,7 +91,7 @@ router.patch(
   '/users/:userId/status',
   authenticate,
   requireVerifiedEmail,
-  authorizeRoles(...PERMISSIONS.USERS_MANAGE),
+  authorizePermissions(PERMISSION_KEYS.TEAM_SUSPEND),
   validate(updateMemberStatusSchema),
   updateMemberStatus
 );
