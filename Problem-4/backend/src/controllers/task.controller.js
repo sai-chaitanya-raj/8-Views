@@ -106,7 +106,11 @@ const getTaskDependencies = async (req, res, next) => {
     const agencyId = req.user.agencyId;
     const taskId = parseId(req.params.taskId, 'taskId');
 
-    const dependencies = await taskService.getTaskDependencies(agencyId, taskId);
+    const dependencies = await taskService.getTaskDependencies(
+      agencyId,
+      taskId,
+      req.user
+    );
 
     res.status(200).json({
       success: true,

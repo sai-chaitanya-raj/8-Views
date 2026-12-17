@@ -14,9 +14,12 @@ import {
 
 import authenticate from '../middleware/auth.middleware.js';
 import validate from '../middleware/validate.middleware.js';
-import { authorizeRoles } from '../middleware/rbac.middleware.js';
+import {
+  authorizePermissions,
+  enforceAllowedBodyFields,
+} from '../middleware/rbac.middleware.js';
 import { requireVerifiedEmail } from '../middleware/verified.middleware.js';
-import { PERMISSIONS } from '../config/permissions.js';
+import { PERMISSION_KEYS, ROLES } from '../config/permissions.js';
 
 import {
   createTaskSchema,
@@ -29,53 +32,63 @@ router.use(authenticate, requireVerifiedEmail);
 
 router.get(
   '/tasks/overdue',
-  authorizeRoles(...PERMISSIONS.TASKS_READ),
+  authorizePermissions(PERMISSION_KEYS.TASK_READ_ALL, PERMISSION_KEYS.TASK_READ_OWN),
   getOverdueTasks
 );
 
 router.get(
   '/clients/:clientId/tasks',
-  authorizeRoles(...PERMISSIONS.TASKS_READ),
+  authorizePermissions(PERMISSION_KEYS.TASK_READ_ALL, PERMISSION_KEYS.TASK_READ_OWN),
   getTasksByClient
 );
 
 router.post(
   '/clients/:clientId/tasks',
-  authorizeRoles(...PERMISSIONS.TASKS_CREATE),
+  authorizePermissions(PERMISSION_KEYS.TASK_CREATE),
   validate(createTaskSchema),
   createTask
 );
 
 router.patch(
   '/tasks/:taskId',
-  authorizeRoles(...PERMISSIONS.TASKS_UPDATE),
+  authorizePermissions(
+    PERMISSION_KEYS.TASK_UPDATE_ALL,
+    PERMISSION_KEYS.TASK_UPDATE_OWN_STATUS
+  ),
+  enforceAllowedBodyFields((role) =>
+    role === ROLES.EMPLOYEE ? ['status'] : null
+  ),
   validate(updateTaskSchema),
   updateTask
 );
 
 router.patch(
   '/tasks/:taskId/status',
-  authorizeRoles(...PERMISSIONS.TASKS_UPDATE),
+  authorizePermissions(
+    PERMISSION_KEYS.TASK_UPDATE_ALL,
+    PERMISSION_KEYS.TASK_UPDATE_OWN_STATUS
+  ),
+  enforceAllowedBodyFields(() => ['status']),
   validate(updateTaskStatusSchema),
   updateTaskStatus
 );
 
 router.get(
   '/tasks/:taskId/dependencies',
-  authorizeRoles(...PERMISSIONS.TASKS_READ),
+  authorizePermissions(PERMISSION_KEYS.TASK_READ_ALL, PERMISSION_KEYS.TASK_READ_OWN),
   getTaskDependencies
 );
 
 router.post(
   '/tasks/:taskId/dependencies',
-  authorizeRoles(...PERMISSIONS.TASKS_DEPENDENCIES_MANAGE),
+  authorizePermissions(PERMISSION_KEYS.TASK_DEPENDENCY_MANAGE),
   validate(addDependencySchema),
   addTaskDependency
 );
 
 router.delete(
   '/tasks/:taskId/dependencies/:dependsOnTaskId',
-  authorizeRoles(...PERMISSIONS.TASKS_DEPENDENCIES_MANAGE),
+  authorizePermissions(PERMISSION_KEYS.TASK_DEPENDENCY_MANAGE),
   removeTaskDependency
 );
 

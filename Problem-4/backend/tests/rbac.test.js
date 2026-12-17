@@ -154,9 +154,15 @@ describe('Module 2: Agency-Scoped Role-Based Access Control (RBAC)', () => {
     const updateOwn = await request(app)
       .patch(`/api/v1/tasks/${assignedTaskId}`)
       .set('Authorization', `Bearer ${employeeToken}`)
-      .send({ status: 'in_progress', description: 'Started work' });
+      .send({ status: 'in_progress' });
     expect(updateOwn.status).toBe(200);
     expect(updateOwn.body.data.status).toBe('in_progress');
+
+    const updateDescription = await request(app)
+      .patch(`/api/v1/tasks/${assignedTaskId}`)
+      .set('Authorization', `Bearer ${employeeToken}`)
+      .send({ status: 'in_progress', description: 'Started work' });
+    expect(updateDescription.status).toBe(403);
 
     const updateRestrictedField = await request(app)
       .patch(`/api/v1/tasks/${assignedTaskId}`)

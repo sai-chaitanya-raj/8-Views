@@ -8,11 +8,22 @@ const toUtcDateOrNull = (dateStr) => {
   return new Date(`${dateStr}T00:00:00.000Z`);
 };
 
-const findTaskOrThrow = async (agencyId, taskId) => {
-  const task = await prisma.tasks.findFirst({
+const findTaskOrThrow = async (
+  agencyId,
+  taskId,
+  { tx = prisma, requireActiveClient = false } = {}
+) => {
+  const task = await tx.tasks.findFirst({
     where: {
       id: taskId,
       agency_id: agencyId,
+    },
+    include: {
+      clients: {
+        select: {
+          archived_at: true,
+        },
+      },
     },
   });
 
@@ -20,7 +31,12 @@ const findTaskOrThrow = async (agencyId, taskId) => {
     throw createHttpError(404, 'Task not found');
   }
 
-  return task;
+  if (requireActiveClient && task.clients?.archived_at) {
+    throw createHttpError(400, 'Cannot modify tasks of an archived client');
+  }
+
+  const { clients: _client, ...taskRecord } = task;
+  return taskRecord;
 };
 
 const resolveAssigneeId = async (agencyId, assignedTo) => {
@@ -174,21 +190,19 @@ const createTask = async (agencyId, clientId, taskData, createdBy) => {
 };
 
 const updateTask = async (agencyId, taskId, taskData, actor = null) => {
-  const existingTask = await findTaskOrThrow(agencyId, taskId);
+  const existingTask = await findTaskOrThrow(agencyId, taskId, {
+    requireActiveClient: true,
+  });
 
   if (actor?.role === ROLES.EMPLOYEE) {
     if (existingTask.assigned_to !== actor.userId) {
       throw createHttpError(403, 'You can only update tasks assigned to you');
     }
-    if (
-      taskData.title !== undefined ||
-      taskData.due_date !== undefined ||
-      taskData.assigned_to !== undefined
-    ) {
-      throw createHttpError(
-        403,
-        'Employees can only update task status and description'
-      );
+    const disallowedFields = Object.keys(taskData).filter(
+      (field) => field !== 'status'
+    );
+    if (disallowedFields.length > 0) {
+      throw createHttpError(403, 'Employees can only update task status');
     }
   }
 
@@ -235,7 +249,9 @@ const updateTask = async (agencyId, taskId, taskData, actor = null) => {
 };
 
 const updateTaskStatus = async (agencyId, taskId, status, actor = null) => {
-  const existingTask = await findTaskOrThrow(agencyId, taskId);
+  const existingTask = await findTaskOrThrow(agencyId, taskId, {
+    requireActiveClient: true,
+  });
 
   if (actor?.role === ROLES.EMPLOYEE && existingTask.assigned_to !== actor.userId) {
     throw createHttpError(403, 'You can only update status on tasks assigned to you');
@@ -268,10 +284,22 @@ const updateTaskStatus = async (agencyId, taskId, status, actor = null) => {
   return mapTaskWithDependencies(updated);
 };
 
-const getTaskDependencies = async (agencyId, taskId) => {
-  await findTaskOrThrow(agencyId, taskId);
+const getTaskDependencies = async (
+  agencyId,
+  taskId,
+  actor = null,
+  tx = prisma
+) => {
+  const task = await findTaskOrThrow(agencyId, taskId, { tx });
 
-  const rows = await prisma.task_dependencies.findMany({
+  if (actor?.role === ROLES.EMPLOYEE && task.assigned_to !== actor.userId) {
+    throw createHttpError(
+      403,
+      'You can only view dependencies of tasks assigned to you'
+    );
+  }
+
+  const rows = await tx.task_dependencies.findMany({
     where: {
       task_id: taskId,
       agency_id: agencyId,
@@ -295,8 +323,8 @@ const getTaskDependencies = async (agencyId, taskId) => {
   );
 };
 
-const wouldCreateCycle = async (agencyId, taskId, dependsOnTaskId) => {
-  const allEdges = await prisma.task_dependencies.findMany({
+const wouldCreateCycle = async (agencyId, taskId, dependsOnTaskId, tx = prisma) => {
+  const allEdges = await tx.task_dependencies.findMany({
     where: { agency_id: agencyId },
     select: { task_id: true, depends_on_task_id: true },
   });
@@ -337,49 +365,64 @@ const addTaskDependency = async (agencyId, taskId, dependsOnTaskId) => {
     throw createHttpError(400, 'A task cannot depend on itself');
   }
 
-  await Promise.all([
-    findTaskOrThrow(agencyId, taskId),
-    findTaskOrThrow(agencyId, dependsOnTaskId),
-  ]);
+  return prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT id FROM agencies WHERE id = ${agencyId} FOR UPDATE`;
 
-  const existing = await prisma.task_dependencies.findUnique({
-    where: {
-      task_id_depends_on_task_id: {
+    const [task, prerequisite] = await Promise.all([
+      findTaskOrThrow(agencyId, taskId, { tx, requireActiveClient: true }),
+      findTaskOrThrow(agencyId, dependsOnTaskId, {
+        tx,
+        requireActiveClient: true,
+      }),
+    ]);
+
+    if (task.client_id !== prerequisite.client_id) {
+      throw createHttpError(
+        400,
+        'Dependencies can only link tasks belonging to the same client'
+      );
+    }
+
+    const existing = await tx.task_dependencies.findUnique({
+      where: {
+        task_id_depends_on_task_id: {
+          task_id: taskId,
+          depends_on_task_id: dependsOnTaskId,
+        },
+      },
+    });
+
+    if (existing) {
+      throw createHttpError(400, 'This task dependency already exists');
+    }
+
+    const createsCycle = await wouldCreateCycle(
+      agencyId,
+      taskId,
+      dependsOnTaskId,
+      tx
+    );
+    if (createsCycle) {
+      throw createHttpError(
+        400,
+        'Dependency rejected: it would create a circular dependency loop'
+      );
+    }
+
+    await tx.task_dependencies.create({
+      data: {
         task_id: taskId,
         depends_on_task_id: dependsOnTaskId,
+        agency_id: agencyId,
       },
-    },
+    });
+
+    return getTaskDependencies(agencyId, taskId, null, tx);
   });
-
-  if (existing) {
-    throw createHttpError(400, 'This task dependency already exists');
-  }
-
-  const createsCycle = await wouldCreateCycle(
-    agencyId,
-    taskId,
-    dependsOnTaskId
-  );
-  if (createsCycle) {
-    throw createHttpError(
-      400,
-      'Dependency rejected: it would create a circular dependency loop'
-    );
-  }
-
-  await prisma.task_dependencies.create({
-    data: {
-      task_id: taskId,
-      depends_on_task_id: dependsOnTaskId,
-      agency_id: agencyId,
-    },
-  });
-
-  return getTaskDependencies(agencyId, taskId);
 };
 
 const removeTaskDependency = async (agencyId, taskId, dependsOnTaskId) => {
-  await findTaskOrThrow(agencyId, taskId);
+  await findTaskOrThrow(agencyId, taskId, { requireActiveClient: true });
 
   const deleted = await prisma.task_dependencies.deleteMany({
     where: {
