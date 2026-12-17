@@ -126,7 +126,8 @@ Container problem-4-frontend-1  Started
 - `POST /api/v1/auth/refresh` — Rotate refresh token atomically (with reuse detection + CSRF check)
 - `POST /api/v1/auth/logout` & `POST /api/v1/auth/logout-all` — Revoke current or all sessions and clear cookies
 - `GET /api/v1/auth/me` — Return authenticated user, agency, membership role, and verification state
-- `GET/POST /api/v1/auth/users`, `PATCH /api/v1/auth/users/:userId/role`, `PATCH /api/v1/auth/users/:userId/status` — Agency team & RBAC management (`ADMIN` / `MANAGER`)
+- `GET/POST /api/v1/auth/users`, `PATCH /api/v1/auth/users/:userId/role`, `PATCH /api/v1/auth/users/:userId/status` — Agency team (`ADMIN` + read-only `MANAGER`) & role/suspension management (`ADMIN` only)
+- `GET /api/v1/clients/archived` & `PATCH /api/v1/clients/:clientId/restore` — Archived client listing and restoration (`ADMIN` only)
 - `POST /api/v1/auth/forgot-password` & `POST /api/v1/auth/reset-password` — One-time hashed password reset + session revocation
 - `POST /api/v1/auth/verify-email` & `POST /api/v1/auth/resend-verification` — Email verification workflow
 
@@ -202,7 +203,7 @@ docker compose up --build -d
 
 ## 17. Run Automated Tests
 
-Automated backend Jest + Supertest suites (`tests/clients.test.js`, `tests/tasks.test.js`, `tests/auth-isolation.test.js`, `tests/dependencies.test.js`, `tests/overdue.test.js`, `tests/refresh-session.test.js`, `tests/rbac.test.js`, `tests/password-reset.test.js`, `tests/email-verification.test.js`, `tests/security-hardening.test.js`) run against PostgreSQL configured in `Problem-4/backend/.env`:
+Automated backend Jest + Supertest suites (`tests/clients.test.js`, `tests/tasks.test.js`, `tests/auth-isolation.test.js`, `tests/dependencies.test.js`, `tests/overdue.test.js`, `tests/refresh-session.test.js`, `tests/rbac.test.js`, `tests/rbac-unit.test.js`, `tests/rbac-edge-cases.test.js`, `tests/password-reset.test.js`, `tests/email-verification.test.js`, `tests/security-hardening.test.js`, `tests/validation.test.js`) run against PostgreSQL configured in `Problem-4/backend/.env`:
 
 ```bash
 cd Problem-4/backend

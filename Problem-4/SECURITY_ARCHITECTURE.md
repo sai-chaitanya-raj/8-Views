@@ -24,17 +24,23 @@
 | Capability | ADMIN | MANAGER | EMPLOYEE | VIEWER |
 | :--- | :---: | :---: | :---: | :---: |
 | View `/auth/me`, refresh, logout, recovery | Yes | Yes | Yes | Yes |
-| View agency team (`GET /auth/users`) | Yes | Yes | No (`403`) | No (`403`) |
+| View agency team (`GET /auth/users`) | Yes | Yes (Read-only) | No (`403`) | No (`403`) |
 | Create users / change roles / suspend (`POST/PATCH /auth/users*`) | Yes | No (`403`) | No (`403`) | No (`403`) |
-| View active clients (`GET /clients*`) | Yes | Yes | Yes | Yes |
-| Create / edit clients (`POST/PATCH /clients`) | Yes | Yes | No (`403`) | No (`403`) |
-| Archive clients (`PATCH /clients/:id/archive`) | Yes | No (`403`) | No (`403`) | No (`403`) |
+| View active clients (`GET /clients`, `GET /clients/:id`) | Yes | Yes | Yes | Yes |
+| Create / edit active clients (`POST/PATCH /clients`) | Yes | Yes | No (`403`) | No (`403`) |
+| Archive / view archived / restore clients | Yes | No (`403`) | No (`403`) | No (`403`) |
 | View client tasks & overdue dashboard | Yes | Yes | Assigned only | Yes |
-| Create tasks & manage dependencies | Yes | Yes | No (`403`) | No (`403`) |
-| Assign tasks (`assigned_to`) | Yes | Yes | No (`403`) | No (`403`) |
-| Update task `status` / `description` | Yes | Yes | Assigned only | No (`403`) |
+| View task dependencies (`GET /tasks/:id/dependencies`) | Yes | Yes | Assigned only | Yes |
+| Create tasks & manage same-client dependencies | Yes | Yes | No (`403`) | No (`403`) |
+| Assign/reassign tasks to active agency members (`assigned_to`) | Yes | Yes | No (`403`) | No (`403`) |
+| Update task fields (`title`, `description`, `due_date`, `assigned_to`) | Yes | Yes | No (`403`) | No (`403`) |
+| Update task `status` (`todo`, `in_progress`, `done`) | Yes | Yes | Assigned only | No (`403`) |
 
-- Roles and active/suspended statuses live on `agency_memberships` (`UNIQUE (user_id, agency_id)`), never trusted from client request payloads.
+- Centralized permissions (`backend/src/config/permissions.js` + `frontend/src/utils/permissions.js`) drive backend middleware (`authorizePermissions`, `enforceAllowedBodyFields`) and frontend route/UI controls (`App.jsx`, `ClientsPage.jsx`, `ClientTasksView.jsx`, `TeamPage.jsx`).
+- **Employee strict field whitelisting**: `enforceAllowedBodyFields` rejects any request field other than `status` with `403` before validation strips unknown fields.
+- **Last-active-Admin concurrency lock**: `auth.service.js` (`updateMemberRole`, `updateMemberStatus`) locks the parent `agencies` row (`SELECT ... FOR UPDATE`) inside `prisma.$transaction`, preventing concurrent demotions or suspensions from leaving zero active `ADMIN`s.
+- **Task & Dependency concurrency/archival rules**: `addTaskDependency` locks the `agencies` row inside `prisma.$transaction` before BFS cycle detection and enforces same-client prerequisites; tasks under archived clients remain preserved in PostgreSQL as read-only (`400`) until restored by an `ADMIN`.
+- **Live role/suspension enforcement**: `auth.middleware.js` reads `agency_memberships` (`role`, `status`) on every request, revokes active sessions upon suspension (`MEMBERSHIP_SUSPENDED`), and the frontend refreshes `/auth/me` on route navigation to evict stale role permissions.
 - Cross-agency user IDs or task assignments return `404` and are blocked by PostgreSQL composite foreign keys `(id, agency_id)`.
 
 ## 4. Email Service (Brevo) & Templates
