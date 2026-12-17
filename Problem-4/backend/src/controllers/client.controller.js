@@ -30,6 +30,29 @@ const getClients = async (req, res, next) => {
   }
 };
 
+const getArchivedClients = async (req, res, next) => {
+  try {
+    const agencyId = req.user.agencyId;
+    const { search, status, page, limit } = req.validatedQuery || {};
+
+    const result = await clientService.getArchivedClients(agencyId, {
+      search: search || undefined,
+      status: status || undefined,
+      page,
+      limit,
+    });
+
+    res.status(200).json({
+      success: true,
+      count: result.clients.length,
+      pagination: result.pagination,
+      data: result.clients.map(serializeClient),
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
 const getClientById = async (req, res, next) => {
   try {
     const agencyId = req.user.agencyId;
@@ -100,10 +123,29 @@ const archiveClient = async (req, res, next) => {
   }
 };
 
+const restoreClient = async (req, res, next) => {
+  try {
+    const agencyId = req.user.agencyId;
+    const clientId = parseId(req.params.clientId, 'clientId');
+
+    const client = await clientService.restoreClient(agencyId, clientId);
+
+    res.status(200).json({
+      success: true,
+      message: 'Client restored successfully',
+      data: serializeClient(client),
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
 export {
   getClients,
+  getArchivedClients,
   getClientById,
   createClient,
   updateClient,
   archiveClient,
+  restoreClient,
 };

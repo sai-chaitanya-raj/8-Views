@@ -2,6 +2,21 @@
 import prisma from '../lib/prisma.js';
 import { createHttpError } from '../utils/parseId.js';
 
+const findClientOrThrow = async (agencyId, clientId) => {
+  const client = await prisma.clients.findFirst({
+    where: {
+      id: clientId,
+      agency_id: agencyId,
+    },
+  });
+
+  if (!client) {
+    throw createHttpError(404, 'Client not found');
+  }
+
+  return client;
+};
+
 const findActiveClientOrThrow = async (agencyId, clientId) => {
   const client = await prisma.clients.findFirst({
     where: {
@@ -18,13 +33,14 @@ const findActiveClientOrThrow = async (agencyId, clientId) => {
   return client;
 };
 
-const getClients = async (
+const listClientsByArchiveState = async (
   agencyId,
+  archived,
   { search, status, page = 1, limit = 20 } = {}
 ) => {
   const where = {
     agency_id: agencyId,
-    archived_at: null,
+    archived_at: archived ? { not: null } : null,
   };
 
   if (search) {
@@ -43,7 +59,9 @@ const getClients = async (
   const [clients, total] = await Promise.all([
     prisma.clients.findMany({
       where,
-      orderBy: [{ created_at: 'desc' }, { id: 'desc' }],
+      orderBy: archived
+        ? [{ archived_at: 'desc' }, { id: 'desc' }]
+        : [{ created_at: 'desc' }, { id: 'desc' }],
       skip,
       take: limit,
     }),
@@ -63,6 +81,14 @@ const getClients = async (
       hasPrev: page > 1,
     },
   };
+};
+
+const getClients = async (agencyId, filters = {}) => {
+  return listClientsByArchiveState(agencyId, false, filters);
+};
+
+const getArchivedClients = async (agencyId, filters = {}) => {
+  return listClientsByArchiveState(agencyId, true, filters);
 };
 
 const getClientById = async (agencyId, clientId) => {
@@ -92,7 +118,11 @@ const createClient = async (agencyId, clientData) => {
 };
 
 const updateClient = async (agencyId, clientId, clientData) => {
-  await findActiveClientOrThrow(agencyId, clientId);
+  const existing = await findClientOrThrow(agencyId, clientId);
+
+  if (existing.archived_at) {
+    throw createHttpError(400, 'Cannot edit an archived client');
+  }
 
   const data = {
     updated_at: new Date(),
@@ -110,7 +140,11 @@ const updateClient = async (agencyId, clientId, clientData) => {
 };
 
 const archiveClient = async (agencyId, clientId) => {
-  await findActiveClientOrThrow(agencyId, clientId);
+  const existing = await findClientOrThrow(agencyId, clientId);
+
+  if (existing.archived_at) {
+    throw createHttpError(400, 'Client is already archived');
+  }
 
   const now = new Date();
   return prisma.clients.update({
@@ -122,11 +156,30 @@ const archiveClient = async (agencyId, clientId) => {
   });
 };
 
+const restoreClient = async (agencyId, clientId) => {
+  const existing = await findClientOrThrow(agencyId, clientId);
+
+  if (!existing.archived_at) {
+    throw createHttpError(400, 'Client is not archived');
+  }
+
+  return prisma.clients.update({
+    where: { id_agency_id: { id: clientId, agency_id: agencyId } },
+    data: {
+      archived_at: null,
+      updated_at: new Date(),
+    },
+  });
+};
+
 export {
   getClients,
+  getArchivedClients,
   getClientById,
   createClient,
   updateClient,
   archiveClient,
+  restoreClient,
+  findClientOrThrow,
   findActiveClientOrThrow,
 };

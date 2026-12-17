@@ -3,17 +3,19 @@ const router = express.Router();
 
 import {
   getClients,
+  getArchivedClients,
   getClientById,
   createClient,
   updateClient,
   archiveClient,
+  restoreClient,
 } from '../controllers/client.controller.js';
 
 import authenticate from '../middleware/auth.middleware.js';
 import validate from '../middleware/validate.middleware.js';
-import { authorizeRoles } from '../middleware/rbac.middleware.js';
+import { authorizePermissions } from '../middleware/rbac.middleware.js';
 import { requireVerifiedEmail } from '../middleware/verified.middleware.js';
-import { PERMISSIONS } from '../config/permissions.js';
+import { PERMISSION_KEYS } from '../config/permissions.js';
 
 import {
   createClientSchema,
@@ -25,35 +27,48 @@ router.use(authenticate, requireVerifiedEmail);
 
 router.get(
   '/clients',
-  authorizeRoles(...PERMISSIONS.CLIENTS_READ),
+  authorizePermissions(PERMISSION_KEYS.CLIENT_READ),
   validate(listClientsQuerySchema, 'query'),
   getClients
 );
 
 router.get(
+  '/clients/archived',
+  authorizePermissions(PERMISSION_KEYS.CLIENT_ARCHIVED_READ),
+  validate(listClientsQuerySchema, 'query'),
+  getArchivedClients
+);
+
+router.get(
   '/clients/:clientId',
-  authorizeRoles(...PERMISSIONS.CLIENTS_READ),
+  authorizePermissions(PERMISSION_KEYS.CLIENT_READ),
   getClientById
 );
 
 router.post(
   '/clients',
-  authorizeRoles(...PERMISSIONS.CLIENTS_WRITE),
+  authorizePermissions(PERMISSION_KEYS.CLIENT_CREATE),
   validate(createClientSchema),
   createClient
 );
 
 router.patch(
   '/clients/:clientId',
-  authorizeRoles(...PERMISSIONS.CLIENTS_WRITE),
+  authorizePermissions(PERMISSION_KEYS.CLIENT_UPDATE),
   validate(updateClientSchema),
   updateClient
 );
 
 router.patch(
   '/clients/:clientId/archive',
-  authorizeRoles(...PERMISSIONS.CLIENTS_ARCHIVE),
+  authorizePermissions(PERMISSION_KEYS.CLIENT_ARCHIVE),
   archiveClient
+);
+
+router.patch(
+  '/clients/:clientId/restore',
+  authorizePermissions(PERMISSION_KEYS.CLIENT_RESTORE),
+  restoreClient
 );
 
 export default router;
