@@ -54,9 +54,11 @@ function KanbanCardContent({
   return (
     <article
       className={`kanban-card${overdue ? ' kanban-card-overdue' : ''}${
-        isDraggingOverlay ? ' kanban-card-overlay' : ''
-      }`}
+        canMove && !isDraggingOverlay ? ' kanban-card-movable' : ''
+      }${isDraggingOverlay ? ' kanban-card-overlay' : ''}`}
       aria-label={task.title}
+      {...(canMove && !isDraggingOverlay ? dragAttributes : {})}
+      {...(canMove && !isDraggingOverlay ? dragListeners : {})}
     >
       <div className="kanban-card-header">
         <div className="kanban-card-badges">
@@ -67,17 +69,13 @@ function KanbanCardContent({
           {overdue && <span className="badge badge-overdue">Overdue</span>}
         </div>
         {canMove && !isDraggingOverlay && (
-          <button
-            type="button"
+          <span
             className="kanban-drag-handle"
             title="Drag task to another column"
             aria-label={`Drag ${task.title}`}
-            disabled={isUpdating}
-            {...dragAttributes}
-            {...dragListeners}
           >
             ⋮⋮
-          </button>
+          </span>
         )}
       </div>
 
@@ -112,6 +110,7 @@ function KanbanCardContent({
         <div
           className="kanban-card-footer"
           onPointerDown={(e) => e.stopPropagation()}
+          onKeyDown={(e) => e.stopPropagation()}
         >
           <select
             className="status-select kanban-status-select"
