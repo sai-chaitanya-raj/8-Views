@@ -11,6 +11,8 @@ import {
   removeTaskDependency,
   getOverdueTasks,
   getKanbanBoard,
+  getCalendarEvents,
+  getUnscheduledTasks,
 } from '../controllers/task.controller.js';
 
 import authenticate from '../middleware/auth.middleware.js';
@@ -27,10 +29,26 @@ import {
   updateTaskSchema,
   updateTaskStatusSchema,
   kanbanBoardQuerySchema,
+  calendarEventsQuerySchema,
+  calendarUnscheduledQuerySchema,
   addDependencySchema,
 } from '../validations/task.validation.js';
 
 router.use(authenticate, requireVerifiedEmail);
+
+router.get(
+  '/calendar/events',
+  authorizePermissions(PERMISSION_KEYS.TASK_READ_ALL, PERMISSION_KEYS.TASK_READ_OWN),
+  validate(calendarEventsQuerySchema, 'query'),
+  getCalendarEvents
+);
+
+router.get(
+  '/calendar/unscheduled',
+  authorizePermissions(PERMISSION_KEYS.TASK_READ_ALL, PERMISSION_KEYS.TASK_READ_OWN),
+  validate(calendarUnscheduledQuerySchema, 'query'),
+  getUnscheduledTasks
+);
 
 router.get(
   '/kanban/board',

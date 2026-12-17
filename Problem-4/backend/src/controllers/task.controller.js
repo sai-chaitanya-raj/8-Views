@@ -1,5 +1,6 @@
 import * as taskService from '../services/task.service.js';
 import * as kanbanService from '../services/kanban.service.js';
+import * as calendarService from '../services/calendar.service.js';
 import { parseId } from '../utils/parseId.js';
 
 const serializeDependency = (dep) => ({
@@ -68,7 +69,13 @@ const updateTask = async (req, res, next) => {
     const agencyId = req.user.agencyId;
     const taskId = parseId(req.params.taskId, 'taskId');
 
-    const task = await taskService.updateTask(agencyId, taskId, req.body, req.user);
+    const task = await taskService.updateTask(
+      agencyId,
+      taskId,
+      req.body,
+      req.user,
+      req.headers['x-expected-updated-at'] || null
+    );
 
     res.status(200).json({
       success: true,
@@ -249,6 +256,138 @@ const getKanbanBoard = async (req, res, next) => {
   }
 };
 
+const serializeCalendarEvent = (task) => ({
+  id: task.id.toString(),
+  title: task.title,
+  start: task.due_date ? task.due_date.toISOString().slice(0, 10) : null,
+  allDay: true,
+  extendedProps: {
+    taskId: task.id.toString(),
+    priority: task.priority,
+    status: task.status,
+    due_date: task.due_date ? task.due_date.toISOString().slice(0, 10) : null,
+    updated_at: task.updated_at ? task.updated_at.toISOString() : null,
+    client_id: task.client_id.toString(),
+    assigned_to: task.assigned_to ? task.assigned_to.toString() : null,
+    assignee: task.users_tasks_assigned_to_agency_idTousers
+      ? {
+          id: task.users_tasks_assigned_to_agency_idTousers.id.toString(),
+          name: task.users_tasks_assigned_to_agency_idTousers.name,
+        }
+      : null,
+    client: task.clients
+      ? {
+          id: task.clients.id.toString(),
+          name: task.clients.name,
+          status: task.clients.status,
+        }
+      : null,
+  },
+});
+
+const getCalendarEvents = async (req, res, next) => {
+  try {
+    const agencyId = req.user.agencyId;
+    const result = await calendarService.getCalendarEvents(
+      agencyId,
+      req.user,
+      req.validatedQuery || {}
+    );
+
+    res.status(200).json({
+      success: true,
+      data: {
+        events: result.tasks.map(serializeCalendarEvent),
+        meta: result.meta,
+        overview: {
+          ...result.overview,
+          upcomingDeadlines: result.overview.upcomingDeadlines.map((item) => ({
+            id: item.id.toString(),
+            title: item.title,
+            due_date: item.due_date,
+            priority: item.priority,
+            status: item.status,
+            client: item.client
+              ? {
+                  id: item.client.id.toString(),
+                  name: item.client.name,
+                  status: item.client.status,
+                }
+              : null,
+            assignee: item.assignee
+              ? {
+                  id: item.assignee.id.toString(),
+                  name: item.assignee.name,
+                }
+              : null,
+          })),
+        },
+        filterOptions: {
+          clients: result.filterOptions.clients.map((c) => ({
+            id: c.id.toString(),
+            name: c.name,
+            status: c.status,
+          })),
+          clientsTotal: result.filterOptions.clientsTotal,
+          clientsTruncated: result.filterOptions.clientsTruncated,
+          assignees: result.filterOptions.assignees.map((a) => ({
+            id: a.id.toString(),
+            name: a.name,
+            role: a.role,
+          })),
+        },
+        permissions: result.permissions,
+      },
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+const serializeUnscheduledTask = (task) => ({
+  id: task.id.toString(),
+  title: task.title,
+  due_date: null,
+  status: task.status,
+  priority: task.priority,
+  client_id: task.client_id.toString(),
+  assigned_to: task.assigned_to ? task.assigned_to.toString() : null,
+  updated_at: task.updated_at ? task.updated_at.toISOString() : null,
+  client: task.clients
+    ? {
+        id: task.clients.id.toString(),
+        name: task.clients.name,
+        status: task.clients.status,
+      }
+    : null,
+  assignee: task.users_tasks_assigned_to_agency_idTousers
+    ? {
+        id: task.users_tasks_assigned_to_agency_idTousers.id.toString(),
+        name: task.users_tasks_assigned_to_agency_idTousers.name,
+      }
+    : null,
+});
+
+const getUnscheduledTasks = async (req, res, next) => {
+  try {
+    const agencyId = req.user.agencyId;
+    const result = await calendarService.getUnscheduledTasks(
+      agencyId,
+      req.user,
+      req.validatedQuery || {}
+    );
+
+    res.status(200).json({
+      success: true,
+      count: result.tasks.length,
+      pagination: result.pagination,
+      data: result.tasks.map(serializeUnscheduledTask),
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
 export {
   getTasksByClient,
   createTask,
@@ -259,4 +398,6 @@ export {
   removeTaskDependency,
   getOverdueTasks,
   getKanbanBoard,
+  getCalendarEvents,
+  getUnscheduledTasks,
 };

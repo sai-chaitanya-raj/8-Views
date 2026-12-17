@@ -162,6 +162,106 @@ const kanbanBoardQuerySchema = z.object({
     .default(200),
 });
 
+const MAX_CALENDAR_RANGE_DAYS = 400;
+
+const requiredIsoDateSchema = (label) =>
+  z
+    .string({
+      message: `${label} is required`,
+    })
+    .trim()
+    .refine((val) => isValidIsoDate(val), {
+      message: `Invalid ${label}: expected a valid YYYY-MM-DD date`,
+    });
+
+const calendarEventsQuerySchema = z
+  .object({
+    start: requiredIsoDateSchema('start'),
+    end: requiredIsoDateSchema('end'),
+    assigneeId: z
+      .union([z.literal('unassigned'), positiveIdInputSchema('assigneeId')])
+      .optional(),
+    clientId: positiveIdInputSchema('clientId').optional(),
+    priority: z
+      .enum(TASK_PRIORITIES, {
+        message: 'Priority must be one of: low, medium, high',
+      })
+      .optional(),
+    status: z
+      .enum(TASK_STATUSES, {
+        message: 'Status must be one of: todo, in_progress, done',
+      })
+      .optional(),
+    search: z
+      .string()
+      .trim()
+      .max(150, 'Search query cannot exceed 150 characters')
+      .optional(),
+  })
+  .strict()
+  .superRefine((data, ctx) => {
+    const startMs = Date.parse(`${data.start}T00:00:00.000Z`);
+    const endMs = Date.parse(`${data.end}T00:00:00.000Z`);
+    if (startMs >= endMs) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['end'],
+        message: 'end date must be strictly after start date',
+      });
+      return;
+    }
+    const rangeDays = (endMs - startMs) / (1000 * 60 * 60 * 24);
+    if (rangeDays > MAX_CALENDAR_RANGE_DAYS) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['end'],
+        message: `Date range cannot exceed ${MAX_CALENDAR_RANGE_DAYS} days`,
+      });
+    }
+  });
+
+const calendarUnscheduledQuerySchema = z
+  .object({
+    assigneeId: z
+      .union([z.literal('unassigned'), positiveIdInputSchema('assigneeId')])
+      .optional(),
+    clientId: positiveIdInputSchema('clientId').optional(),
+    priority: z
+      .enum(TASK_PRIORITIES, {
+        message: 'Priority must be one of: low, medium, high',
+      })
+      .optional(),
+    status: z
+      .enum(TASK_STATUSES, {
+        message: 'Status must be one of: todo, in_progress, done',
+      })
+      .optional(),
+    search: z
+      .string()
+      .trim()
+      .max(150, 'Search query cannot exceed 150 characters')
+      .optional(),
+    page: z
+      .string()
+      .regex(/^[1-9]\d{0,6}$/, 'page must be a positive integer')
+      .transform(Number)
+      .refine((val) => val >= 1 && val <= 100000, {
+        message: 'page must be between 1 and 100000',
+      })
+      .optional()
+      .default(1),
+    limit: z
+      .string()
+      .regex(/^[1-9]\d{0,2}$/, 'limit must be a positive integer')
+      .transform(Number)
+      .refine((val) => val >= 1 && val <= 100, {
+        message: 'limit must be between 1 and 100',
+      })
+      .optional()
+      .default(10),
+  })
+  .strict();
+
 const addDependencySchema = z.object({
   depends_on_task_id: positiveIdInputSchema('depends_on_task_id'),
 });
@@ -169,10 +269,13 @@ const addDependencySchema = z.object({
 export {
   TASK_STATUSES,
   TASK_PRIORITIES,
+  MAX_CALENDAR_RANGE_DAYS,
   createTaskSchema,
   updateTaskSchema,
   updateTaskStatusSchema,
   kanbanBoardQuerySchema,
+  calendarEventsQuerySchema,
+  calendarUnscheduledQuerySchema,
   addDependencySchema,
   isValidIsoDate,
 };

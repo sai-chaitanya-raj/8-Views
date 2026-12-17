@@ -39,12 +39,12 @@ const findTaskOrThrow = async (
   return taskRecord;
 };
 
-const resolveAssigneeId = async (agencyId, assignedTo) => {
+const resolveAssigneeId = async (agencyId, assignedTo, tx = prisma) => {
   if (assignedTo === undefined) return undefined;
   if (assignedTo === null) return null;
 
   const assigneeId = BigInt(assignedTo);
-  const membership = await prisma.agency_memberships.findUnique({
+  const membership = await tx.agency_memberships.findUnique({
     where: {
       user_id_agency_id: {
         user_id: assigneeId,
@@ -195,64 +195,97 @@ const createTask = async (agencyId, clientId, taskData, createdBy) => {
   return { ...created, dependencies: [] };
 };
 
-const updateTask = async (agencyId, taskId, taskData, actor = null) => {
-  const existingTask = await findTaskOrThrow(agencyId, taskId, {
-    requireActiveClient: true,
-  });
-
-  if (actor?.role === ROLES.EMPLOYEE) {
-    if (existingTask.assigned_to !== actor.userId) {
-      throw createHttpError(403, 'You can only update tasks assigned to you');
+const updateTask = async (
+  agencyId,
+  taskId,
+  taskData,
+  actor = null,
+  expectedUpdatedAt = null
+) => {
+  let parsedExpectedAt = null;
+  if (expectedUpdatedAt) {
+    parsedExpectedAt = new Date(expectedUpdatedAt);
+    if (Number.isNaN(parsedExpectedAt.getTime())) {
+      throw createHttpError(400, 'Invalid X-Expected-Updated-At timestamp');
     }
-    const disallowedFields = Object.keys(taskData).filter(
-      (field) => field !== 'status'
+  }
+
+  return prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT id FROM tasks WHERE id = ${taskId} AND agency_id = ${agencyId} FOR UPDATE`;
+
+    const existingTask = await findTaskOrThrow(agencyId, taskId, {
+      tx,
+      requireActiveClient: true,
+    });
+
+    if (actor?.role === ROLES.EMPLOYEE) {
+      if (existingTask.assigned_to !== actor.userId) {
+        throw createHttpError(403, 'You can only update tasks assigned to you');
+      }
+      const disallowedFields = Object.keys(taskData).filter(
+        (field) => field !== 'status'
+      );
+      if (disallowedFields.length > 0) {
+        throw createHttpError(403, 'Employees can only update task status');
+      }
+    }
+
+    if (
+      parsedExpectedAt &&
+      existingTask.updated_at.toISOString() !== parsedExpectedAt.toISOString()
+    ) {
+      throw createHttpError(
+        409,
+        'Task was modified by another user. Refreshing view.'
+      );
+    }
+
+    if (taskData.status !== undefined) {
+      await assertPrerequisitesDone(agencyId, taskId, taskData.status, tx);
+    }
+
+    const assigneeId = await resolveAssigneeId(
+      agencyId,
+      taskData.assigned_to,
+      tx
     );
-    if (disallowedFields.length > 0) {
-      throw createHttpError(403, 'Employees can only update task status');
+
+    const data = {
+      updated_at: new Date(),
+    };
+
+    if (taskData.title !== undefined) data.title = taskData.title;
+    if (taskData.description !== undefined) {
+      data.description = taskData.description || null;
     }
-  }
+    if (taskData.due_date !== undefined) {
+      data.due_date = toUtcDateOrNull(taskData.due_date);
+    }
+    if (assigneeId !== undefined) data.assigned_to = assigneeId;
+    if (taskData.status !== undefined) data.status = taskData.status;
+    if (taskData.priority !== undefined) data.priority = taskData.priority;
 
-  if (taskData.status !== undefined) {
-    await assertPrerequisitesDone(agencyId, taskId, taskData.status);
-  }
-
-  const assigneeId = await resolveAssigneeId(agencyId, taskData.assigned_to);
-
-  const data = {
-    updated_at: new Date(),
-  };
-
-  if (taskData.title !== undefined) data.title = taskData.title;
-  if (taskData.description !== undefined) {
-    data.description = taskData.description || null;
-  }
-  if (taskData.due_date !== undefined) {
-    data.due_date = toUtcDateOrNull(taskData.due_date);
-  }
-  if (assigneeId !== undefined) data.assigned_to = assigneeId;
-  if (taskData.status !== undefined) data.status = taskData.status;
-  if (taskData.priority !== undefined) data.priority = taskData.priority;
-
-  const updated = await prisma.tasks.update({
-    where: { id_agency_id: { id: taskId, agency_id: agencyId } },
-    data,
-    include: {
-      task_dependencies_task_dependencies_task_id_agency_idTotasks: {
-        include: {
-          tasks_task_dependencies_depends_on_task_id_agency_idTotasks: {
-            select: {
-              id: true,
-              title: true,
-              status: true,
-              due_date: true,
+    const updated = await tx.tasks.update({
+      where: { id_agency_id: { id: taskId, agency_id: agencyId } },
+      data,
+      include: {
+        task_dependencies_task_dependencies_task_id_agency_idTotasks: {
+          include: {
+            tasks_task_dependencies_depends_on_task_id_agency_idTotasks: {
+              select: {
+                id: true,
+                title: true,
+                status: true,
+                due_date: true,
+              },
             },
           },
         },
       },
-    },
-  });
+    });
 
-  return mapTaskWithDependencies(updated);
+    return mapTaskWithDependencies(updated);
+  });
 };
 
 const updateTaskStatus = async (
