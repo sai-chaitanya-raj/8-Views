@@ -1,5 +1,16 @@
 import { apiRequest } from './apiClient';
 
+export function fetchKanbanBoard(filters = {}, { signal } = {}) {
+  const params = new URLSearchParams();
+  if (filters.search?.trim()) params.set('search', filters.search.trim());
+  if (filters.priority) params.set('priority', filters.priority);
+  if (filters.assigned_to) params.set('assigned_to', filters.assigned_to);
+  if (filters.client_id) params.set('client_id', filters.client_id);
+  if (filters.status) params.set('status', filters.status);
+  params.set('limit', String(filters.limit || 200));
+  return apiRequest(`/kanban/board?${params.toString()}`, { signal });
+}
+
 export function fetchClientTasks(clientId) {
   return apiRequest(`/clients/${clientId}/tasks`);
 }
@@ -18,9 +29,12 @@ export function updateTask(taskId, payload) {
   });
 }
 
-export function updateTaskStatus(taskId, status) {
+export function updateTaskStatus(taskId, status, expectedUpdatedAt = null) {
   return apiRequest(`/tasks/${taskId}/status`, {
     method: 'PATCH',
+    headers: expectedUpdatedAt
+      ? { 'X-Expected-Updated-At': expectedUpdatedAt }
+      : {},
     body: JSON.stringify({ status }),
   });
 }

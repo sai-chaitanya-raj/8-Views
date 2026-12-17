@@ -606,7 +606,7 @@ button:disabled {
 
 .inline-form-grid-assign {
   display: grid;
-  grid-template-columns: 2fr 1fr 1.2fr auto;
+  grid-template-columns: 1.8fr 0.95fr 0.85fr 1.1fr auto;
   gap: 0.75rem;
   align-items: end;
 }
@@ -616,4 +616,200 @@ button:disabled {
   grid-template-columns: 1fr 1.2fr 1fr 0.9fr auto;
   gap: 0.75rem;
   align-items: end;
+}
+
+.kanban-board {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 1rem;
+  align-items: start;
+}
+
+.kanban-column {
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  padding: 0.85rem;
+  min-height: 360px;
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.kanban-column-over {
+  background: #eff6ff;
+  border-color: #2563eb;
+}
+
+.kanban-column-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding-bottom: 0.5rem;
+  border-bottom: 1px solid #e2e8f0;
+}
+
+.kanban-column-header h2 {
+  margin: 0;
+  font-size: 0.98rem;
+  font-weight: 700;
+  color: #0f172a;
+}
+
+.kanban-column-count {
+  background: #e2e8f0;
+  color: #334155;
+  font-size: 0.78rem;
+  font-weight: 700;
+  padding: 0.15rem 0.55rem;
+  border-radius: 999px;
+}
+
+.kanban-column-body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+  flex: 1;
+}
+
+.kanban-empty {
+  border: 1px dashed #cbd5e1;
+  border-radius: 8px;
+  padding: 1.25rem 0.75rem;
+  text-align: center;
+  color: #64748b;
+  font-size: 0.85rem;
+}
+
+.kanban-card {
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  padding: 0.75rem 0.85rem;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.kanban-card-overdue {
+  border-left: 3px solid #dc2626;
+}
+
+.kanban-card-overlay {
+  box-shadow: 0 12px 24px rgba(15, 23, 42, 0.14);
+  border-color: #2563eb;
+}
+
+.kanban-card-dragging-slot {
+  opacity: 0.35;
+}
+
+.kanban-card-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.kanban-card-badges {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+
+.kanban-task-id {
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: #64748b;
+}
+
+.kanban-drag-handle {
+  background: transparent;
+  border: 1px solid #e2e8f0;
+  border-radius: 6px;
+  color: #64748b;
+  cursor: grab;
+  padding: 0.1rem 0.4rem;
+  font-size: 0.85rem;
+  line-height: 1.1;
+}
+
+.kanban-drag-handle:active {
+  cursor: grabbing;
+}
+
+.kanban-card-title {
+  margin: 0;
+  font-size: 0.94rem;
+  font-weight: 600;
+  color: #0f172a;
+  line-height: 1.35;
+}
+
+.kanban-card-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 0.22rem;
+  font-size: 0.8rem;
+  color: #475569;
+}
+
+.kanban-meta-row {
+  display: flex;
+  gap: 0.35rem;
+  flex-wrap: wrap;
+}
+
+.kanban-meta-label {
+  color: #64748b;
+  font-weight: 500;
+}
+
+.kanban-dep-note {
+  margin-top: 0.2rem;
+  font-size: 0.75rem;
+  color: #92400e;
+  background: #fef3c7;
+  padding: 0.15rem 0.45rem;
+  border-radius: 4px;
+  align-self: flex-start;
+}
+
+.kanban-card-footer {
+  padding-top: 0.4rem;
+  border-top: 1px solid #f1f5f9;
+}
+
+.kanban-status-select {
+  width: 100%;
+  padding: 0.4rem 0.6rem;
+  font-size: 0.82rem;
+}
+
+.badge-priority-high {
+  background: #fee2e2;
+  color: #b91c1c;
+}
+
+.badge-priority-medium {
+  background: #f1f5f9;
+  color: #334155;
+}
+
+.badge-priority-low {
+  background: #ecfeff;
+  color: #0e7490;
+}
+
+@media (max-width: 900px) {
+  .kanban-board {
+    grid-template-columns: 1fr;
+  }
+
+  .kanban-column {
+    min-height: 180px;
+  }
 }

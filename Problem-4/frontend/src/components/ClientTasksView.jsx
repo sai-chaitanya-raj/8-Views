@@ -36,6 +36,7 @@ export default function ClientTasksView({ client, onBack, user }) {
 
   const [title, setTitle] = useState('');
   const [dueDate, setDueDate] = useState('');
+  const [priority, setPriority] = useState('medium');
   const [assignedTo, setAssignedTo] = useState('');
   const [creating, setCreating] = useState(false);
   const [createError, setCreateError] = useState('');
@@ -76,11 +77,13 @@ export default function ClientTasksView({ client, onBack, user }) {
       await createTask(client.id, {
         title: title.trim(),
         due_date: dueDate || null,
+        priority,
         ...(assignedTo ? { assigned_to: assignedTo } : {}),
         status: 'todo',
       });
       setTitle('');
       setDueDate('');
+      setPriority('medium');
       setAssignedTo('');
       await loadTasks();
     } catch (err) {
@@ -221,6 +224,18 @@ export default function ClientTasksView({ client, onBack, user }) {
               />
             </label>
             <label className="form-field">
+              <span>Priority</span>
+              <select
+                value={priority}
+                onChange={(e) => setPriority(e.target.value)}
+                aria-label="Task priority"
+              >
+                <option value="low">Low</option>
+                <option value="medium">Medium</option>
+                <option value="high">High</option>
+              </select>
+            </label>
+            <label className="form-field">
               <span>Assign To</span>
               <select
                 value={assignedTo}
@@ -279,6 +294,9 @@ export default function ClientTasksView({ client, onBack, user }) {
                   <div className="task-info">
                     <div className="client-title-row">
                       <h3>{task.title}</h3>
+                      <span className={`badge badge-priority-${task.priority || 'medium'}`}>
+                        {task.priority || 'medium'}
+                      </span>
                       <span className={`badge badge-${task.status}`}>
                         {STATUS_LABELS[task.status] || task.status}
                       </span>

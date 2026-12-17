@@ -20,6 +20,7 @@ import VerifyEmailPage from './components/VerifyEmailPage';
 import ClientsPage from './components/ClientsPage';
 import ClientTasksView from './components/ClientTasksView';
 import OverdueDashboard from './components/OverdueDashboard';
+import KanbanBoardPage from './components/KanbanBoardPage';
 import TeamPage from './components/TeamPage';
 import UnauthorizedPage from './components/UnauthorizedPage';
 
@@ -277,6 +278,10 @@ export default function App() {
       return <TeamPage currentUser={user} />;
     }
 
+    if (routePath === '/kanban') {
+      return <KanbanBoardPage user={user} />;
+    }
+
     if (routePath === '/overdue') {
       return <OverdueDashboard onSelectClient={setSelectedClient} />;
     }
@@ -303,6 +308,17 @@ export default function App() {
                   onClick={() => navigate('/')}
                 >
                   Clients
+                </button>
+                <button
+                  type="button"
+                  className={
+                    routePath === '/kanban' && !selectedClient
+                      ? 'nav-tab active'
+                      : 'nav-tab'
+                  }
+                  onClick={() => navigate('/kanban')}
+                >
+                  Kanban
                 </button>
                 <button
                   type="button"
