@@ -22,9 +22,12 @@ export function createTask(clientId, payload) {
   });
 }
 
-export function updateTask(taskId, payload) {
+export function updateTask(taskId, payload, expectedUpdatedAt = null) {
   return apiRequest(`/tasks/${taskId}`, {
     method: 'PATCH',
+    headers: expectedUpdatedAt
+      ? { 'X-Expected-Updated-At': expectedUpdatedAt }
+      : {},
     body: JSON.stringify(payload),
   });
 }

@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, lazy, Suspense } from 'react';
 import './App.css';
 import {
   clearLegacyStorage,
@@ -22,6 +22,8 @@ import ClientTasksView from './components/ClientTasksView';
 import OverdueDashboard from './components/OverdueDashboard';
 import KanbanBoardPage from './components/KanbanBoardPage';
 import TeamPage from './components/TeamPage';
+
+const CalendarPage = lazy(() => import('./components/CalendarPage'));
 import UnauthorizedPage from './components/UnauthorizedPage';
 
 const getInitialRoute = () => {
@@ -282,6 +284,14 @@ export default function App() {
       return <KanbanBoardPage user={user} />;
     }
 
+    if (routePath === '/calendar') {
+      return (
+        <Suspense fallback={<div className="state-box">Loading calendar...</div>}>
+          <CalendarPage user={user} />
+        </Suspense>
+      );
+    }
+
     if (routePath === '/overdue') {
       return <OverdueDashboard onSelectClient={setSelectedClient} />;
     }
@@ -319,6 +329,17 @@ export default function App() {
                   onClick={() => navigate('/kanban')}
                 >
                   Kanban
+                </button>
+                <button
+                  type="button"
+                  className={
+                    routePath === '/calendar' && !selectedClient
+                      ? 'nav-tab active'
+                      : 'nav-tab'
+                  }
+                  onClick={() => navigate('/calendar')}
+                >
+                  Calendar
                 </button>
                 <button
                   type="button"
