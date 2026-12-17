@@ -443,6 +443,181 @@ const getAgencyUsers = async (agencyId) => {
   );
 };
 
+const createAgencyUser = async (
+  agencyId,
+  { name, email, password, role = 'EMPLOYEE' },
+  context = {}
+) => {
+  const existing = await prisma.users.findUnique({
+    where: {
+      agency_id_email: {
+        agency_id: agencyId,
+        email,
+      },
+    },
+  });
+
+  if (existing) {
+    throw createHttpError(409, 'A user with this email already exists in the agency');
+  }
+
+  const password_hash = await bcrypt.hash(password, BCRYPT_ROUNDS);
+
+  const created = await prisma.$transaction(async (tx) => {
+    const user = await tx.users.create({
+      data: {
+        agency_id: agencyId,
+        name,
+        email,
+        password_hash,
+        role,
+        email_verified: false,
+      },
+    });
+
+    const membership = await tx.agency_memberships.create({
+      data: {
+        user_id: user.id,
+        agency_id: agencyId,
+        role,
+        status: 'ACTIVE',
+      },
+    });
+
+    return { user, membership };
+  });
+
+  await logSecurityEvent({
+    eventType: 'AGENCY_USER_CREATED',
+    agencyId,
+    userId: created.user.id,
+    ipAddress: context.ipAddress,
+    metadata: { role },
+  });
+
+  return sanitizeUser(created.user, null, created.membership);
+};
+
+const updateMemberRole = async ({
+  agencyId,
+  targetUserId,
+  actorUserId,
+  role,
+  context = {},
+}) => {
+  const membership = await prisma.agency_memberships.findUnique({
+    where: {
+      user_id_agency_id: {
+        user_id: targetUserId,
+        agency_id: agencyId,
+      },
+    },
+    include: { users: true },
+  });
+
+  if (!membership) {
+    throw createHttpError(404, 'User not found in this agency');
+  }
+
+  if (targetUserId === actorUserId && role !== 'ADMIN') {
+    const otherAdmins = await prisma.agency_memberships.count({
+      where: {
+        agency_id: agencyId,
+        role: 'ADMIN',
+        status: 'ACTIVE',
+        user_id: { not: actorUserId },
+      },
+    });
+    if (otherAdmins === 0) {
+      throw createHttpError(400, 'Cannot demote the last active agency admin');
+    }
+  }
+
+  const updated = await prisma.$transaction(async (tx) => {
+    const updatedMembership = await tx.agency_memberships.update({
+      where: { id: membership.id },
+      data: { role, updated_at: new Date() },
+    });
+
+    const updatedUser = await tx.users.update({
+      where: { id_agency_id: { id: targetUserId, agency_id: agencyId } },
+      data: { role, updated_at: new Date() },
+    });
+
+    return { updatedUser, updatedMembership };
+  });
+
+  await logSecurityEvent({
+    eventType: 'MEMBER_ROLE_UPDATED',
+    agencyId,
+    userId: actorUserId,
+    ipAddress: context.ipAddress,
+    metadata: { targetUserId: targetUserId.toString(), role },
+  });
+
+  return sanitizeUser(updated.updatedUser, null, updated.updatedMembership);
+};
+
+const updateMemberStatus = async ({
+  agencyId,
+  targetUserId,
+  actorUserId,
+  status,
+  context = {},
+}) => {
+  if (targetUserId === actorUserId && status === 'SUSPENDED') {
+    throw createHttpError(400, 'You cannot suspend your own membership');
+  }
+
+  const membership = await prisma.agency_memberships.findUnique({
+    where: {
+      user_id_agency_id: {
+        user_id: targetUserId,
+        agency_id: agencyId,
+      },
+    },
+    include: { users: true },
+  });
+
+  if (!membership) {
+    throw createHttpError(404, 'User not found in this agency');
+  }
+
+  const now = new Date();
+  const updated = await prisma.$transaction(async (tx) => {
+    const updatedMembership = await tx.agency_memberships.update({
+      where: { id: membership.id },
+      data: { status, updated_at: now },
+    });
+
+    if (status === 'SUSPENDED') {
+      await tx.sessions.updateMany({
+        where: {
+          user_id: targetUserId,
+          agency_id: agencyId,
+          revoked_at: null,
+        },
+        data: {
+          revoked_at: now,
+          revoke_reason: 'MEMBERSHIP_SUSPENDED',
+        },
+      });
+    }
+
+    return updatedMembership;
+  });
+
+  await logSecurityEvent({
+    eventType: 'MEMBER_STATUS_UPDATED',
+    agencyId,
+    userId: actorUserId,
+    ipAddress: context.ipAddress,
+    metadata: { targetUserId: targetUserId.toString(), status },
+  });
+
+  return sanitizeUser(membership.users, null, updated);
+};
+
 export {
   registerAgencyAndAdmin,
   login,
@@ -451,5 +626,8 @@ export {
   logoutAllSessions,
   getProfile,
   getAgencyUsers,
+  createAgencyUser,
+  updateMemberRole,
+  updateMemberStatus,
   sanitizeUser,
 };

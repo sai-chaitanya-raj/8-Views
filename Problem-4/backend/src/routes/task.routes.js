@@ -14,6 +14,8 @@ import {
 
 import authenticate from '../middleware/auth.middleware.js';
 import validate from '../middleware/validate.middleware.js';
+import { authorizeRoles } from '../middleware/rbac.middleware.js';
+import { PERMISSIONS } from '../config/permissions.js';
 
 import {
   createTaskSchema,
@@ -24,32 +26,55 @@ import {
 
 router.use(authenticate);
 
-router.get('/tasks/overdue', getOverdueTasks);
+router.get(
+  '/tasks/overdue',
+  authorizeRoles(...PERMISSIONS.TASKS_READ),
+  getOverdueTasks
+);
 
-router.get('/clients/:clientId/tasks', getTasksByClient);
+router.get(
+  '/clients/:clientId/tasks',
+  authorizeRoles(...PERMISSIONS.TASKS_READ),
+  getTasksByClient
+);
 
 router.post(
   '/clients/:clientId/tasks',
+  authorizeRoles(...PERMISSIONS.TASKS_CREATE),
   validate(createTaskSchema),
   createTask
 );
 
-router.patch('/tasks/:taskId', validate(updateTaskSchema), updateTask);
+router.patch(
+  '/tasks/:taskId',
+  authorizeRoles(...PERMISSIONS.TASKS_UPDATE),
+  validate(updateTaskSchema),
+  updateTask
+);
 
 router.patch(
   '/tasks/:taskId/status',
+  authorizeRoles(...PERMISSIONS.TASKS_UPDATE),
   validate(updateTaskStatusSchema),
   updateTaskStatus
 );
 
-router.get('/tasks/:taskId/dependencies', getTaskDependencies);
+router.get(
+  '/tasks/:taskId/dependencies',
+  authorizeRoles(...PERMISSIONS.TASKS_READ),
+  getTaskDependencies
+);
+
 router.post(
   '/tasks/:taskId/dependencies',
+  authorizeRoles(...PERMISSIONS.TASKS_DEPENDENCIES_MANAGE),
   validate(addDependencySchema),
   addTaskDependency
 );
+
 router.delete(
   '/tasks/:taskId/dependencies/:dependsOnTaskId',
+  authorizeRoles(...PERMISSIONS.TASKS_DEPENDENCIES_MANAGE),
   removeTaskDependency
 );
 

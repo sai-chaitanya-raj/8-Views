@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { ROLE_LIST, MEMBERSHIP_STATUSES } from '../config/permissions.js';
 
 const registerSchema = z.object({
   agencyName: z
@@ -41,7 +42,40 @@ const loginSchema = z.object({
     .optional(),
 });
 
+const createAgencyUserSchema = z.object({
+  name: z
+    .string()
+    .trim()
+    .min(1, 'Full name is required')
+    .max(150, 'Name cannot exceed 150 characters'),
+
+  email: z
+    .string()
+    .trim()
+    .toLowerCase()
+    .max(255, 'Email cannot exceed 255 characters')
+    .pipe(z.email('Please provide a valid email address')),
+
+  password: z
+    .string()
+    .min(8, 'Password must be at least 8 characters long')
+    .max(100, 'Password cannot exceed 100 characters'),
+
+  role: z.enum(ROLE_LIST).default('EMPLOYEE'),
+});
+
+const updateMemberRoleSchema = z.object({
+  role: z.enum(ROLE_LIST),
+});
+
+const updateMemberStatusSchema = z.object({
+  status: z.enum([MEMBERSHIP_STATUSES.ACTIVE, MEMBERSHIP_STATUSES.SUSPENDED]),
+});
+
 export {
   registerSchema,
   loginSchema,
+  createAgencyUserSchema,
+  updateMemberRoleSchema,
+  updateMemberStatusSchema,
 };

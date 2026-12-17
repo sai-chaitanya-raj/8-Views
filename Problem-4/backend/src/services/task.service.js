@@ -1,6 +1,7 @@
 import prisma from '../lib/prisma.js';
 import { createHttpError } from '../utils/parseId.js';
 import { findActiveClientOrThrow } from './client.service.js';
+import { ROLES, MEMBERSHIP_STATUSES } from '../config/permissions.js';
 
 const toUtcDateOrNull = (dateStr) => {
   if (!dateStr) return null;
@@ -20,6 +21,31 @@ const findTaskOrThrow = async (agencyId, taskId) => {
   }
 
   return task;
+};
+
+const resolveAssigneeId = async (agencyId, assignedTo) => {
+  if (assignedTo === undefined) return undefined;
+  if (assignedTo === null) return null;
+
+  const assigneeId = BigInt(assignedTo);
+  const membership = await prisma.agency_memberships.findUnique({
+    where: {
+      user_id_agency_id: {
+        user_id: assigneeId,
+        agency_id: agencyId,
+      },
+    },
+  });
+
+  if (!membership) {
+    throw createHttpError(404, 'Assigned user not found in this agency');
+  }
+
+  if (membership.status !== MEMBERSHIP_STATUSES.ACTIVE) {
+    throw createHttpError(400, 'Cannot assign task to an inactive or suspended user');
+  }
+
+  return assigneeId;
 };
 
 const resolveCreatorId = async (agencyId, explicitUserId) => {
@@ -93,14 +119,17 @@ const mapTaskWithDependencies = (task) => {
   };
 };
 
-const getTasksByClient = async (agencyId, clientId) => {
+const getTasksByClient = async (agencyId, clientId, actor = null) => {
   await findActiveClientOrThrow(agencyId, clientId);
 
+  const where = {
+    agency_id: agencyId,
+    client_id: clientId,
+    ...(actor?.role === ROLES.EMPLOYEE ? { assigned_to: actor.userId } : {}),
+  };
+
   const tasks = await prisma.tasks.findMany({
-    where: {
-      agency_id: agencyId,
-      client_id: clientId,
-    },
+    where,
     include: {
       task_dependencies_task_dependencies_task_id_agency_idTotasks: {
         include: {
@@ -123,13 +152,17 @@ const getTasksByClient = async (agencyId, clientId) => {
 
 const createTask = async (agencyId, clientId, taskData, createdBy) => {
   await findActiveClientOrThrow(agencyId, clientId);
-  const creatorId = await resolveCreatorId(agencyId, createdBy);
+  const [creatorId, assigneeId] = await Promise.all([
+    resolveCreatorId(agencyId, createdBy),
+    resolveAssigneeId(agencyId, taskData.assigned_to),
+  ]);
 
   const created = await prisma.tasks.create({
     data: {
       agency_id: agencyId,
       client_id: clientId,
       created_by: creatorId,
+      ...(assigneeId !== undefined && { assigned_to: assigneeId }),
       title: taskData.title,
       description: taskData.description || null,
       due_date: toUtcDateOrNull(taskData.due_date),
@@ -140,12 +173,30 @@ const createTask = async (agencyId, clientId, taskData, createdBy) => {
   return { ...created, dependencies: [] };
 };
 
-const updateTask = async (agencyId, taskId, taskData) => {
-  await findTaskOrThrow(agencyId, taskId);
+const updateTask = async (agencyId, taskId, taskData, actor = null) => {
+  const existingTask = await findTaskOrThrow(agencyId, taskId);
+
+  if (actor?.role === ROLES.EMPLOYEE) {
+    if (existingTask.assigned_to !== actor.userId) {
+      throw createHttpError(403, 'You can only update tasks assigned to you');
+    }
+    if (
+      taskData.title !== undefined ||
+      taskData.due_date !== undefined ||
+      taskData.assigned_to !== undefined
+    ) {
+      throw createHttpError(
+        403,
+        'Employees can only update task status and description'
+      );
+    }
+  }
 
   if (taskData.status !== undefined) {
     await assertPrerequisitesDone(agencyId, taskId, taskData.status);
   }
+
+  const assigneeId = await resolveAssigneeId(agencyId, taskData.assigned_to);
 
   const data = {
     updated_at: new Date(),
@@ -158,6 +209,7 @@ const updateTask = async (agencyId, taskId, taskData) => {
   if (taskData.due_date !== undefined) {
     data.due_date = toUtcDateOrNull(taskData.due_date);
   }
+  if (assigneeId !== undefined) data.assigned_to = assigneeId;
   if (taskData.status !== undefined) data.status = taskData.status;
 
   const updated = await prisma.tasks.update({
@@ -182,8 +234,13 @@ const updateTask = async (agencyId, taskId, taskData) => {
   return mapTaskWithDependencies(updated);
 };
 
-const updateTaskStatus = async (agencyId, taskId, status) => {
-  await findTaskOrThrow(agencyId, taskId);
+const updateTaskStatus = async (agencyId, taskId, status, actor = null) => {
+  const existingTask = await findTaskOrThrow(agencyId, taskId);
+
+  if (actor?.role === ROLES.EMPLOYEE && existingTask.assigned_to !== actor.userId) {
+    throw createHttpError(403, 'You can only update status on tasks assigned to you');
+  }
+
   await assertPrerequisitesDone(agencyId, taskId, status);
 
   const updated = await prisma.tasks.update({
@@ -339,7 +396,7 @@ const removeTaskDependency = async (agencyId, taskId, dependsOnTaskId) => {
   return getTaskDependencies(agencyId, taskId);
 };
 
-const getOverdueTasks = async (agencyId) => {
+const getOverdueTasks = async (agencyId, actor = null) => {
   const now = new Date();
   const todayUtc = new Date(
     Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate())
@@ -350,6 +407,7 @@ const getOverdueTasks = async (agencyId) => {
       agency_id: agencyId,
       status: { not: 'done' },
       due_date: { lt: todayUtc },
+      ...(actor?.role === ROLES.EMPLOYEE ? { assigned_to: actor.userId } : {}),
       clients: {
         archived_at: null,
       },

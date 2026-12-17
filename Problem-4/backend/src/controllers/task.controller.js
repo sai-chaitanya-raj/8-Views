@@ -27,7 +27,7 @@ const getTasksByClient = async (req, res, next) => {
     const agencyId = req.user.agencyId;
     const clientId = parseId(req.params.clientId, 'clientId');
 
-    const tasks = await taskService.getTasksByClient(agencyId, clientId);
+    const tasks = await taskService.getTasksByClient(agencyId, clientId, req.user);
 
     res.status(200).json({
       success: true,
@@ -67,7 +67,7 @@ const updateTask = async (req, res, next) => {
     const agencyId = req.user.agencyId;
     const taskId = parseId(req.params.taskId, 'taskId');
 
-    const task = await taskService.updateTask(agencyId, taskId, req.body);
+    const task = await taskService.updateTask(agencyId, taskId, req.body, req.user);
 
     res.status(200).json({
       success: true,
@@ -87,7 +87,8 @@ const updateTaskStatus = async (req, res, next) => {
     const task = await taskService.updateTaskStatus(
       agencyId,
       taskId,
-      req.body.status
+      req.body.status,
+      req.user
     );
 
     res.status(200).json({
@@ -170,7 +171,7 @@ const removeTaskDependency = async (req, res, next) => {
 const getOverdueTasks = async (req, res, next) => {
   try {
     const agencyId = req.user.agencyId;
-    const tasks = await taskService.getOverdueTasks(agencyId);
+    const tasks = await taskService.getOverdueTasks(agencyId, req.user);
 
     res.status(200).json({
       success: true,

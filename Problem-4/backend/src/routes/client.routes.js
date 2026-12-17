@@ -11,6 +11,8 @@ import {
 
 import authenticate from '../middleware/auth.middleware.js';
 import validate from '../middleware/validate.middleware.js';
+import { authorizeRoles } from '../middleware/rbac.middleware.js';
+import { PERMISSIONS } from '../config/permissions.js';
 
 import {
   createClientSchema,
@@ -20,14 +22,37 @@ import {
 
 router.use(authenticate);
 
-router.get('/clients', validate(listClientsQuerySchema, 'query'), getClients);
+router.get(
+  '/clients',
+  authorizeRoles(...PERMISSIONS.CLIENTS_READ),
+  validate(listClientsQuerySchema, 'query'),
+  getClients
+);
 
-router.get('/clients/:clientId', getClientById);
+router.get(
+  '/clients/:clientId',
+  authorizeRoles(...PERMISSIONS.CLIENTS_READ),
+  getClientById
+);
 
-router.post('/clients', validate(createClientSchema), createClient);
+router.post(
+  '/clients',
+  authorizeRoles(...PERMISSIONS.CLIENTS_WRITE),
+  validate(createClientSchema),
+  createClient
+);
 
-router.patch('/clients/:clientId', validate(updateClientSchema), updateClient);
+router.patch(
+  '/clients/:clientId',
+  authorizeRoles(...PERMISSIONS.CLIENTS_WRITE),
+  validate(updateClientSchema),
+  updateClient
+);
 
-router.patch('/clients/:clientId/archive', archiveClient);
+router.patch(
+  '/clients/:clientId/archive',
+  authorizeRoles(...PERMISSIONS.CLIENTS_ARCHIVE),
+  archiveClient
+);
 
 export default router;

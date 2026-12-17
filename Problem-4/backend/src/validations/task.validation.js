@@ -26,6 +26,15 @@ const optionalDueDateSchema = z
   .optional()
   .transform((val) => (val === '' ? null : val));
 
+const optionalAssigneeSchema = z
+  .union([
+    z.string().trim().regex(/^[1-9]\d*$/, 'assigned_to must be a positive integer'),
+    z.number().int().positive(),
+    z.null(),
+  ])
+  .optional()
+  .transform((val) => (val === undefined ? undefined : val === null ? null : String(val)));
+
 const createTaskSchema = z.object({
   title: z
     .string()
@@ -41,6 +50,8 @@ const createTaskSchema = z.object({
     .or(z.literal('')),
 
   due_date: optionalDueDateSchema,
+
+  assigned_to: optionalAssigneeSchema,
 
   status: z.enum(['todo', 'in_progress', 'done']).default('todo'),
 });
@@ -62,6 +73,8 @@ const updateTaskSchema = z
       .optional(),
 
     due_date: optionalDueDateSchema,
+
+    assigned_to: optionalAssigneeSchema,
 
     status: z.enum(['todo', 'in_progress', 'done']).optional(),
   })

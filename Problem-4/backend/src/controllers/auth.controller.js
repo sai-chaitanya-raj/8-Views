@@ -1,4 +1,5 @@
 import * as authService from '../services/auth.service.js';
+import { parseId } from '../utils/parseId.js';
 import {
   REFRESH_COOKIE_NAME,
   setAuthCookies,
@@ -171,6 +172,63 @@ const getAgencyUsers = async (req, res, next) => {
   }
 };
 
+const createAgencyUser = async (req, res, next) => {
+  try {
+    const user = await authService.createAgencyUser(
+      req.user.agencyId,
+      req.body,
+      buildContext(req)
+    );
+    res.status(201).json({
+      success: true,
+      message: 'Agency member created successfully',
+      data: user,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+const updateMemberRole = async (req, res, next) => {
+  try {
+    const targetUserId = parseId(req.params.userId, 'userId');
+    const user = await authService.updateMemberRole({
+      agencyId: req.user.agencyId,
+      targetUserId,
+      actorUserId: req.user.userId,
+      role: req.body.role,
+      context: buildContext(req),
+    });
+    res.status(200).json({
+      success: true,
+      message: 'Member role updated successfully',
+      data: user,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+const updateMemberStatus = async (req, res, next) => {
+  try {
+    const targetUserId = parseId(req.params.userId, 'userId');
+    const user = await authService.updateMemberStatus({
+      agencyId: req.user.agencyId,
+      targetUserId,
+      actorUserId: req.user.userId,
+      status: req.body.status,
+      context: buildContext(req),
+    });
+    res.status(200).json({
+      success: true,
+      message: 'Member status updated successfully',
+      data: user,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
 export {
   register,
   login,
@@ -179,4 +237,7 @@ export {
   logoutAll,
   getMe,
   getAgencyUsers,
+  createAgencyUser,
+  updateMemberRole,
+  updateMemberStatus,
 };
