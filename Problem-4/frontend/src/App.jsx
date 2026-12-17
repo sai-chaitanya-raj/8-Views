@@ -151,6 +151,12 @@ export default function App() {
     }
   };
 
+  const handleEmailVerified = useCallback((verifiedUser) => {
+    setUser((prev) =>
+      prev ? { ...prev, ...verifiedUser, email_verified: true } : null
+    );
+  }, []);
+
   if (checkingAuth) {
     return (
       <div className="app-shell">
@@ -183,11 +189,7 @@ export default function App() {
         <VerifyEmailPage
           initialToken={routeToken}
           user={user}
-          onVerified={(verifiedUser) => {
-            setUser((prev) =>
-              prev ? { ...prev, ...verifiedUser, email_verified: true } : null
-            );
-          }}
+          onVerified={handleEmailVerified}
           onBack={() => navigate('/')}
         />
       );

@@ -162,6 +162,57 @@ describe('Frontend Authentication, Refresh, RBAC & Verification Flows', () => {
     });
   });
 
+  test('submits /verify-email?token=... only once without re-firing after onVerified state update', async () => {
+    const unverifiedUser = {
+      id: '1',
+      agency_id: '10',
+      name: 'Token Admin',
+      email: 'token@agency.com',
+      role: 'ADMIN',
+      email_verified: false,
+      agency: { id: '10', name: 'Test Agency' },
+    };
+
+    let verifyCalls = 0;
+    window.history.pushState({}, '', '/verify-email?token=one-time-token-987654');
+    globalThis.fetch = vi.fn((url) => {
+      if (url.endsWith('/auth/refresh')) {
+        return mockJsonResponse(200, {
+          success: true,
+          data: { accessToken: 'tok-1', user: unverifiedUser },
+        });
+      }
+      if (url.endsWith('/auth/verify-email')) {
+        verifyCalls += 1;
+        if (verifyCalls === 1) {
+          return mockJsonResponse(200, {
+            success: true,
+            message: 'Email verified successfully.',
+            data: {
+              alreadyVerified: false,
+              user: { ...unverifiedUser, email_verified: true },
+            },
+          });
+        }
+        return mockJsonResponse(400, {
+          success: false,
+          message: 'Invalid or expired email verification token',
+        });
+      }
+      return mockJsonResponse(200, { success: true, data: {} });
+    });
+
+    render(<App />);
+
+    await waitFor(() => {
+      expect(screen.getByText('Email verified successfully.')).toBeInTheDocument();
+    });
+    expect(verifyCalls).toBe(1);
+    expect(
+      screen.queryByText(/invalid or expired email verification token/i)
+    ).not.toBeInTheDocument();
+  });
+
   test('supports forgot-password and reset-password flows via URL token', async () => {
     window.history.pushState({}, '', '/forgot-password');
     globalThis.fetch = vi.fn((url) => {

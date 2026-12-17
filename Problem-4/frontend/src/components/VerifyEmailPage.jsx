@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { verifyEmail, resendVerificationEmail } from '../api/authApi';
 
 export default function VerifyEmailPage({
@@ -35,8 +35,11 @@ export default function VerifyEmailPage({
     [onVerified]
   );
 
+  const autoSubmittedTokenRef = useRef('');
+
   useEffect(() => {
-    if (initialToken) {
+    if (initialToken && autoSubmittedTokenRef.current !== initialToken) {
+      autoSubmittedTokenRef.current = initialToken;
       submitToken(initialToken);
     }
   }, [initialToken, submitToken]);
