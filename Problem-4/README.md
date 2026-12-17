@@ -129,6 +129,7 @@ Container problem-4-frontend-1  Started
 - `GET/POST /api/v1/auth/users`, `PATCH /api/v1/auth/users/:userId/role`, `PATCH /api/v1/auth/users/:userId/status` — Agency team (`ADMIN` + read-only `MANAGER`) & role/suspension management (`ADMIN` only)
 - `GET /api/v1/clients/archived` & `PATCH /api/v1/clients/:clientId/restore` — Archived client listing and restoration (`ADMIN` only)
 - `GET /api/v1/kanban/board` — Role- and agency-scoped Kanban board tasks, priority/client/assignee filter options, and `hasMore` indicator (`PATCH /api/v1/tasks/:taskId/status` handles column moves)
+- `GET /api/v1/calendar/events` & `GET /api/v1/calendar/unscheduled` — Date-range calendar events (`start <= due_date < end`), Admin period overview, and paginated unscheduled tasks (`PATCH /api/v1/tasks/:taskId` handles authorized rescheduling with optimistic `X-Expected-Updated-At` check)
 - `POST /api/v1/auth/forgot-password` & `POST /api/v1/auth/reset-password` — One-time hashed password reset + session revocation
 - `POST /api/v1/auth/verify-email` & `POST /api/v1/auth/resend-verification` — Email verification workflow
 
@@ -204,7 +205,7 @@ docker compose up --build -d
 
 ## 17. Run Automated Tests
 
-Automated backend Jest + Supertest suites (`tests/clients.test.js`, `tests/tasks.test.js`, `tests/kanban.test.js`, `tests/auth-isolation.test.js`, `tests/dependencies.test.js`, `tests/overdue.test.js`, `tests/refresh-session.test.js`, `tests/rbac.test.js`, `tests/rbac-unit.test.js`, `tests/rbac-edge-cases.test.js`, `tests/password-reset.test.js`, `tests/email-verification.test.js`, `tests/security-hardening.test.js`, `tests/validation.test.js`) run against PostgreSQL configured in `Problem-4/backend/.env`:
+Automated backend Jest + Supertest suites (`tests/clients.test.js`, `tests/tasks.test.js`, `tests/kanban.test.js`, `tests/calendar.test.js`, `tests/auth-isolation.test.js`, `tests/dependencies.test.js`, `tests/overdue.test.js`, `tests/refresh-session.test.js`, `tests/rbac.test.js`, `tests/rbac-unit.test.js`, `tests/rbac-edge-cases.test.js`, `tests/password-reset.test.js`, `tests/email-verification.test.js`, `tests/security-hardening.test.js`, `tests/validation.test.js`) run against PostgreSQL configured in `Problem-4/backend/.env`:
 
 ```bash
 cd Problem-4/backend
