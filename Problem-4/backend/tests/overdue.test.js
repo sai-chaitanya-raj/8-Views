@@ -28,6 +28,11 @@ describe('Overdue Tasks Dashboard API (Level 4)', () => {
     tokenB = regB.body.data.token;
     agencyBId = BigInt(regB.body.data.user.agency_id);
 
+    await prisma.users.updateMany({
+      where: { agency_id: { in: [agencyAId, agencyBId] } },
+      data: { email_verified: true, email_verified_at: new Date() },
+    });
+
     const activeClientA = await request(app)
       .post('/api/clients')
       .set('Authorization', `Bearer ${tokenA}`)

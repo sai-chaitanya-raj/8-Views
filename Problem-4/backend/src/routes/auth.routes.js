@@ -14,10 +14,13 @@ import {
   updateMemberStatus,
   forgotPassword,
   resetPassword,
+  verifyEmail,
+  resendVerification,
 } from '../controllers/auth.controller.js';
 import validate from '../middleware/validate.middleware.js';
 import authenticate from '../middleware/auth.middleware.js';
 import { authorizeRoles } from '../middleware/rbac.middleware.js';
+import { requireVerifiedEmail } from '../middleware/verified.middleware.js';
 import { PERMISSIONS } from '../config/permissions.js';
 import {
   registerSchema,
@@ -27,6 +30,8 @@ import {
   updateMemberStatusSchema,
   forgotPasswordSchema,
   resetPasswordSchema,
+  verifyEmailSchema,
+  resendVerificationSchema,
 } from '../validations/auth.validation.js';
 
 router.post('/register', validate(registerSchema), register);
@@ -36,16 +41,20 @@ router.post('/logout', logout);
 router.post('/logout-all', authenticate, logoutAll);
 router.post('/forgot-password', validate(forgotPasswordSchema), forgotPassword);
 router.post('/reset-password', validate(resetPasswordSchema), resetPassword);
+router.post('/verify-email', validate(verifyEmailSchema), verifyEmail);
+router.post('/resend-verification', validate(resendVerificationSchema), resendVerification);
 router.get('/me', authenticate, getMe);
 router.get(
   '/users',
   authenticate,
+  requireVerifiedEmail,
   authorizeRoles(...PERMISSIONS.USERS_READ),
   getAgencyUsers
 );
 router.post(
   '/users',
   authenticate,
+  requireVerifiedEmail,
   authorizeRoles(...PERMISSIONS.USERS_MANAGE),
   validate(createAgencyUserSchema),
   createAgencyUser
@@ -53,6 +62,7 @@ router.post(
 router.patch(
   '/users/:userId/role',
   authenticate,
+  requireVerifiedEmail,
   authorizeRoles(...PERMISSIONS.USERS_MANAGE),
   validate(updateMemberRoleSchema),
   updateMemberRole
@@ -60,6 +70,7 @@ router.patch(
 router.patch(
   '/users/:userId/status',
   authenticate,
+  requireVerifiedEmail,
   authorizeRoles(...PERMISSIONS.USERS_MANAGE),
   validate(updateMemberStatusSchema),
   updateMemberStatus

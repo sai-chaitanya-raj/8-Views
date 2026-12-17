@@ -6,6 +6,7 @@ import {
   getAccessTokenExpiresIn,
   getRefreshTokenTtlMs,
   getPasswordResetTtlMs,
+  getEmailVerifyTtlMs,
   getAppBaseUrl,
 } from '../config/env.js';
 import {
@@ -15,6 +16,7 @@ import {
   signAccessToken,
 } from '../utils/tokens.js';
 import {
+  sendEmailVerification,
   sendPasswordReset,
   sendPasswordChangedNotification,
 } from './email/email.service.js';
@@ -69,6 +71,69 @@ const createSessionAndAccessToken = async (
   return { accessToken, rawRefreshToken, session };
 };
 
+const issueAndSendEmailVerification = async (user, context = {}) => {
+  const ttlMs = getEmailVerifyTtlMs();
+  const expiresHours = Math.max(1, Math.round(ttlMs / (60 * 60 * 1000)));
+  const rawToken = generateOpaqueToken(32);
+  const tokenHash = hashOneTimeToken(rawToken);
+  const now = new Date();
+  const expiresAt = new Date(Date.now() + ttlMs);
+
+  const tokenRecord = await prisma.$transaction(async (tx) => {
+    await tx.email_verification_tokens.updateMany({
+      where: {
+        user_id: user.id,
+        agency_id: user.agency_id,
+        used_at: null,
+      },
+      data: { used_at: now },
+    });
+
+    return tx.email_verification_tokens.create({
+      data: {
+        user_id: user.id,
+        agency_id: user.agency_id,
+        token_hash: tokenHash,
+        expires_at: expiresAt,
+      },
+    });
+  });
+
+  const verifyUrl = `${getAppBaseUrl()}/verify-email?token=${encodeURIComponent(rawToken)}`;
+
+  try {
+    await sendEmailVerification({
+      to: user.email,
+      name: user.name,
+      verifyUrl,
+      expiresHours,
+    });
+
+    await logSecurityEvent({
+      eventType: 'EMAIL_VERIFICATION_SENT',
+      agencyId: user.agency_id,
+      userId: user.id,
+      ipAddress: context.ipAddress,
+    });
+
+    return true;
+  } catch {
+    await prisma.email_verification_tokens.update({
+      where: { id: tokenRecord.id },
+      data: { used_at: new Date() },
+    });
+
+    await logSecurityEvent({
+      eventType: 'EMAIL_VERIFICATION_FAILED',
+      agencyId: user.agency_id,
+      userId: user.id,
+      ipAddress: context.ipAddress,
+    });
+
+    return false;
+  }
+};
+
 const registerAgencyAndAdmin = async ({
   agencyName,
   name,
@@ -117,6 +182,8 @@ const registerAgencyAndAdmin = async ({
     userId: result.user.id,
     ipAddress: context.ipAddress,
   });
+
+  await issueAndSendEmailVerification(result.user, context);
 
   return {
     accessToken: result.accessToken,
@@ -502,6 +569,8 @@ const createAgencyUser = async (
     metadata: { role },
   });
 
+  await issueAndSendEmailVerification(created.user, context);
+
   return sanitizeUser(created.user, null, created.membership);
 };
 
@@ -834,6 +903,185 @@ const resetPassword = async ({ token, password, context = {} }) => {
   };
 };
 
+const verifyEmail = async ({ token, context = {} }) => {
+  const tokenHash = hashOneTimeToken(token);
+  const now = new Date();
+
+  const outcome = await prisma.$transaction(async (tx) => {
+    const record = await tx.email_verification_tokens.findUnique({
+      where: { token_hash: tokenHash },
+    });
+
+    if (!record || record.used_at !== null || record.expires_at <= now) {
+      return { status: 'INVALID' };
+    }
+
+    const claimed = await tx.email_verification_tokens.updateMany({
+      where: {
+        id: record.id,
+        used_at: null,
+        expires_at: { gt: now },
+      },
+      data: { used_at: now },
+    });
+
+    if (claimed.count === 0) {
+      return { status: 'INVALID' };
+    }
+
+    const user = await tx.users.findFirst({
+      where: { id: record.user_id, agency_id: record.agency_id },
+      include: {
+        agencies: true,
+        agency_memberships: {
+          where: { agency_id: record.agency_id },
+        },
+      },
+    });
+
+    if (!user) {
+      return { status: 'INVALID' };
+    }
+
+    if (user.email_verified) {
+      await tx.email_verification_tokens.updateMany({
+        where: {
+          user_id: user.id,
+          agency_id: user.agency_id,
+          used_at: null,
+        },
+        data: { used_at: now },
+      });
+      return { status: 'ALREADY_VERIFIED', user };
+    }
+
+    const updatedUser = await tx.users.update({
+      where: {
+        id_agency_id: {
+          id: user.id,
+          agency_id: user.agency_id,
+        },
+      },
+      data: {
+        email_verified: true,
+        email_verified_at: now,
+        updated_at: now,
+      },
+      include: {
+        agencies: true,
+        agency_memberships: {
+          where: { agency_id: user.agency_id },
+        },
+      },
+    });
+
+    await tx.email_verification_tokens.updateMany({
+      where: {
+        user_id: user.id,
+        agency_id: user.agency_id,
+        used_at: null,
+      },
+      data: { used_at: now },
+    });
+
+    return { status: 'VERIFIED', user: updatedUser };
+  });
+
+  if (outcome.status === 'INVALID') {
+    await logSecurityEvent({
+      eventType: 'EMAIL_VERIFICATION_INVALID_TOKEN',
+      ipAddress: context.ipAddress,
+    });
+    throw createHttpError(400, 'Invalid or expired email verification token');
+  }
+
+  if (outcome.status === 'ALREADY_VERIFIED') {
+    return {
+      alreadyVerified: true,
+      message: 'Email address is already verified.',
+      user: sanitizeUser(
+        outcome.user,
+        outcome.user.agencies,
+        outcome.user.agency_memberships?.[0]
+      ),
+    };
+  }
+
+  await logSecurityEvent({
+    eventType: 'EMAIL_VERIFIED',
+    agencyId: outcome.user.agency_id,
+    userId: outcome.user.id,
+    ipAddress: context.ipAddress,
+  });
+
+  return {
+    alreadyVerified: false,
+    message: 'Email verified successfully.',
+    user: sanitizeUser(
+      outcome.user,
+      outcome.user.agencies,
+      outcome.user.agency_memberships?.[0]
+    ),
+  };
+};
+
+const resendVerification = async ({
+  email,
+  agencyId,
+  authenticatedUser = null,
+  context = {},
+}) => {
+  const genericResponse = {
+    message:
+      'If an unverified account matches your request, a verification email has been sent.',
+  };
+
+  if (authenticatedUser) {
+    const user = await prisma.users.findFirst({
+      where: {
+        id: authenticatedUser.userId,
+        agency_id: authenticatedUser.agencyId,
+      },
+    });
+    if (!user) {
+      throw createHttpError(404, 'User not found');
+    }
+    if (user.email_verified) {
+      return { message: 'Email address is already verified.' };
+    }
+    await issueAndSendEmailVerification(user, context);
+    return { message: 'Verification email sent.' };
+  }
+
+  if (!email) {
+    return genericResponse;
+  }
+
+  const where = { email };
+  if (agencyId) {
+    where.agency_id = BigInt(agencyId);
+  }
+
+  const users = await prisma.users.findMany({
+    where,
+    include: { agency_memberships: true },
+  });
+
+  const targets = users.filter(
+    (u) =>
+      !u.email_verified &&
+      u.agency_memberships.some(
+        (m) => m.agency_id === u.agency_id && m.status === 'ACTIVE'
+      )
+  );
+
+  for (const user of targets) {
+    await issueAndSendEmailVerification(user, context);
+  }
+
+  return genericResponse;
+};
+
 export {
   registerAgencyAndAdmin,
   login,
@@ -847,5 +1095,7 @@ export {
   updateMemberStatus,
   requestPasswordReset,
   resetPassword,
+  verifyEmail,
+  resendVerification,
   sanitizeUser,
 };

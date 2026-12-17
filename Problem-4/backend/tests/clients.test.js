@@ -16,6 +16,10 @@ describe('Clients API (Authenticated + Agency Scoped)', () => {
     });
     token = res.body.data.token;
     testAgencyId = BigInt(res.body.data.user.agency_id);
+    await prisma.users.updateMany({
+      where: { agency_id: testAgencyId },
+      data: { email_verified: true, email_verified_at: new Date() },
+    });
   });
 
   afterAll(async () => {

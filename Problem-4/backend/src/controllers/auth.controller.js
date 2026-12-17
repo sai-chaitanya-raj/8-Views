@@ -260,6 +260,54 @@ const resetPassword = async (req, res, next) => {
   }
 };
 
+const verifyEmail = async (req, res, next) => {
+  try {
+    const result = await authService.verifyEmail({
+      ...req.body,
+      context: buildContext(req),
+    });
+    res.status(200).json({
+      success: true,
+      message: result.message,
+      data: {
+        alreadyVerified: result.alreadyVerified,
+        user: result.user,
+      },
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+const resendVerification = async (req, res, next) => {
+  try {
+    let authenticatedUser = null;
+    const authHeader = req.headers.authorization;
+    if (authHeader && authHeader.startsWith('Bearer ')) {
+      try {
+        const decoded = verifyAccessToken(authHeader.slice(7).trim());
+        authenticatedUser = {
+          userId: BigInt(decoded.userId),
+          agencyId: BigInt(decoded.agencyId),
+        };
+      } catch {
+      }
+    }
+
+    const result = await authService.resendVerification({
+      ...req.body,
+      authenticatedUser,
+      context: buildContext(req),
+    });
+    res.status(200).json({
+      success: true,
+      message: result.message,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
 export {
   register,
   login,
@@ -273,4 +321,6 @@ export {
   updateMemberStatus,
   forgotPassword,
   resetPassword,
+  verifyEmail,
+  resendVerification,
 };

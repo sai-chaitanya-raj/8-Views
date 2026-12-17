@@ -96,6 +96,25 @@ const resetPasswordSchema = z.object({
     .regex(/\d/, 'Password must contain at least one number'),
 });
 
+const verifyEmailSchema = z.object({
+  token: z.string().trim().min(10, 'Invalid email verification token'),
+});
+
+const resendVerificationSchema = z.object({
+  email: z
+    .string()
+    .trim()
+    .toLowerCase()
+    .max(255, 'Email cannot exceed 255 characters')
+    .pipe(z.email('Please provide a valid email address'))
+    .optional(),
+
+  agencyId: z
+    .string()
+    .regex(/^[1-9]\d*$/, 'agencyId must be a positive integer')
+    .optional(),
+});
+
 export {
   registerSchema,
   loginSchema,
@@ -104,4 +123,6 @@ export {
   updateMemberStatusSchema,
   forgotPasswordSchema,
   resetPasswordSchema,
+  verifyEmailSchema,
+  resendVerificationSchema,
 };

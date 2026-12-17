@@ -12,6 +12,7 @@ import {
 import authenticate from '../middleware/auth.middleware.js';
 import validate from '../middleware/validate.middleware.js';
 import { authorizeRoles } from '../middleware/rbac.middleware.js';
+import { requireVerifiedEmail } from '../middleware/verified.middleware.js';
 import { PERMISSIONS } from '../config/permissions.js';
 
 import {
@@ -20,7 +21,7 @@ import {
   listClientsQuerySchema,
 } from '../validations/client.validation.js';
 
-router.use(authenticate);
+router.use(authenticate, requireVerifiedEmail);
 
 router.get(
   '/clients',

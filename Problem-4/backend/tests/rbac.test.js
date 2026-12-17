@@ -32,6 +32,10 @@ describe('Module 2: Agency-Scoped Role-Based Access Control (RBAC)', () => {
     agencyAId = BigInt(regA.body.data.user.agency_id);
     adminId = regA.body.data.user.id;
     expect(regA.body.data.user.role).toBe('ADMIN');
+    await prisma.users.updateMany({
+      where: { agency_id: agencyAId },
+      data: { email_verified: true, email_verified_at: new Date() },
+    });
 
     const regB = await request(app).post('/api/v1/auth/register').send({
       agencyName: '__RBAC_Agency_B__',
@@ -48,6 +52,10 @@ describe('Module 2: Agency-Scoped Role-Based Access Control (RBAC)', () => {
         .set('Authorization', `Bearer ${adminToken}`)
         .send({ name, email, password, role });
       expect(res.status).toBe(201);
+      await prisma.users.update({
+        where: { id: BigInt(res.body.data.id) },
+        data: { email_verified: true, email_verified_at: new Date() },
+      });
       const loginRes = await request(app).post('/api/v1/auth/login').send({
         email,
         password,
