@@ -229,6 +229,37 @@ const updateMemberStatus = async (req, res, next) => {
   }
 };
 
+const forgotPassword = async (req, res, next) => {
+  try {
+    const result = await authService.requestPasswordReset({
+      ...req.body,
+      context: buildContext(req),
+    });
+    res.status(200).json({
+      success: true,
+      message: result.message,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+const resetPassword = async (req, res, next) => {
+  try {
+    const result = await authService.resetPassword({
+      ...req.body,
+      context: buildContext(req),
+    });
+    clearAuthCookies(res);
+    res.status(200).json({
+      success: true,
+      message: result.message,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
 export {
   register,
   login,
@@ -240,4 +271,6 @@ export {
   createAgencyUser,
   updateMemberRole,
   updateMemberStatus,
+  forgotPassword,
+  resetPassword,
 };

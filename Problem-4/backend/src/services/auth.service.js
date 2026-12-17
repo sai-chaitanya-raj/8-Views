@@ -5,12 +5,19 @@ import { createHttpError } from '../utils/parseId.js';
 import {
   getAccessTokenExpiresIn,
   getRefreshTokenTtlMs,
+  getPasswordResetTtlMs,
+  getAppBaseUrl,
 } from '../config/env.js';
 import {
   generateOpaqueToken,
   hashRefreshToken,
+  hashOneTimeToken,
   signAccessToken,
 } from '../utils/tokens.js';
+import {
+  sendPasswordReset,
+  sendPasswordChangedNotification,
+} from './email/email.service.js';
 import { logSecurityEvent } from '../utils/securityLogger.js';
 
 const BCRYPT_ROUNDS = 12;
@@ -618,6 +625,215 @@ const updateMemberStatus = async ({
   return sanitizeUser(membership.users, null, updated);
 };
 
+const requestPasswordReset = async ({ email, agencyId, context = {} }) => {
+  const genericResponse = {
+    message:
+      'If an account with that email exists, a password reset link has been sent.',
+  };
+
+  const where = { email };
+  if (agencyId) {
+    where.agency_id = BigInt(agencyId);
+  }
+
+  const users = await prisma.users.findMany({
+    where,
+    include: {
+      agency_memberships: true,
+    },
+  });
+
+  const activeUsers = users.filter((u) =>
+    u.agency_memberships.some(
+      (m) => m.agency_id === u.agency_id && m.status === 'ACTIVE'
+    )
+  );
+
+  if (activeUsers.length === 0) {
+    await logSecurityEvent({
+      eventType: 'PASSWORD_RESET_UNKNOWN_EMAIL',
+      ipAddress: context.ipAddress,
+    });
+    return genericResponse;
+  }
+
+  const ttlMs = getPasswordResetTtlMs();
+  const expiresMinutes = Math.round(ttlMs / 60000);
+
+  for (const user of activeUsers) {
+    const rawToken = generateOpaqueToken(32);
+    const tokenHash = hashOneTimeToken(rawToken);
+    const now = new Date();
+    const expiresAt = new Date(Date.now() + ttlMs);
+
+    const tokenRecord = await prisma.$transaction(async (tx) => {
+      await tx.password_reset_tokens.updateMany({
+        where: {
+          user_id: user.id,
+          agency_id: user.agency_id,
+          used_at: null,
+        },
+        data: { used_at: now },
+      });
+
+      return tx.password_reset_tokens.create({
+        data: {
+          user_id: user.id,
+          agency_id: user.agency_id,
+          token_hash: tokenHash,
+          expires_at: expiresAt,
+        },
+      });
+    });
+
+    const resetUrl = `${getAppBaseUrl()}/reset-password?token=${encodeURIComponent(rawToken)}`;
+
+    try {
+      await sendPasswordReset({
+        to: user.email,
+        name: user.name,
+        resetUrl,
+        expiresMinutes,
+      });
+
+      await logSecurityEvent({
+        eventType: 'PASSWORD_RESET_REQUESTED',
+        agencyId: user.agency_id,
+        userId: user.id,
+        ipAddress: context.ipAddress,
+      });
+    } catch {
+      await prisma.password_reset_tokens.update({
+        where: { id: tokenRecord.id },
+        data: { used_at: new Date() },
+      });
+
+      await logSecurityEvent({
+        eventType: 'PASSWORD_RESET_EMAIL_FAILED',
+        agencyId: user.agency_id,
+        userId: user.id,
+        ipAddress: context.ipAddress,
+      });
+    }
+  }
+
+  return genericResponse;
+};
+
+const resetPassword = async ({ token, password, context = {} }) => {
+  const tokenHash = hashOneTimeToken(token);
+  const now = new Date();
+  const password_hash = await bcrypt.hash(password, BCRYPT_ROUNDS);
+
+  const outcome = await prisma.$transaction(async (tx) => {
+    const record = await tx.password_reset_tokens.findUnique({
+      where: { token_hash: tokenHash },
+    });
+
+    if (!record || record.used_at !== null || record.expires_at <= now) {
+      return { status: 'INVALID' };
+    }
+
+    const claimed = await tx.password_reset_tokens.updateMany({
+      where: {
+        id: record.id,
+        used_at: null,
+        expires_at: { gt: now },
+      },
+      data: { used_at: now },
+    });
+
+    if (claimed.count === 0) {
+      return { status: 'INVALID' };
+    }
+
+    const membership = await tx.agency_memberships.findUnique({
+      where: {
+        user_id_agency_id: {
+          user_id: record.user_id,
+          agency_id: record.agency_id,
+        },
+      },
+      include: { users: true },
+    });
+
+    if (!membership || membership.status !== 'ACTIVE') {
+      return { status: 'INACTIVE' };
+    }
+
+    await tx.users.update({
+      where: {
+        id_agency_id: {
+          id: record.user_id,
+          agency_id: record.agency_id,
+        },
+      },
+      data: {
+        password_hash,
+        updated_at: now,
+      },
+    });
+
+    await tx.password_reset_tokens.updateMany({
+      where: {
+        user_id: record.user_id,
+        agency_id: record.agency_id,
+        used_at: null,
+      },
+      data: { used_at: now },
+    });
+
+    await tx.sessions.updateMany({
+      where: {
+        user_id: record.user_id,
+        agency_id: record.agency_id,
+        revoked_at: null,
+      },
+      data: {
+        revoked_at: now,
+        revoke_reason: 'PASSWORD_RESET',
+      },
+    });
+
+    return {
+      status: 'OK',
+      user: membership.users,
+    };
+  });
+
+  if (outcome.status === 'INACTIVE') {
+    throw createHttpError(403, 'Agency membership is suspended or inactive');
+  }
+
+  if (outcome.status !== 'OK') {
+    await logSecurityEvent({
+      eventType: 'PASSWORD_RESET_INVALID_TOKEN',
+      ipAddress: context.ipAddress,
+    });
+    throw createHttpError(400, 'Invalid or expired password reset token');
+  }
+
+  await logSecurityEvent({
+    eventType: 'PASSWORD_RESET_COMPLETED',
+    agencyId: outcome.user.agency_id,
+    userId: outcome.user.id,
+    ipAddress: context.ipAddress,
+  });
+
+  try {
+    await sendPasswordChangedNotification({
+      to: outcome.user.email,
+      name: outcome.user.name,
+      changedAt: now.toISOString(),
+    });
+  } catch {
+  }
+
+  return {
+    message: 'Password has been reset successfully. Please sign in with your new password.',
+  };
+};
+
 export {
   registerAgencyAndAdmin,
   login,
@@ -629,5 +845,7 @@ export {
   createAgencyUser,
   updateMemberRole,
   updateMemberStatus,
+  requestPasswordReset,
+  resetPassword,
   sanitizeUser,
 };
