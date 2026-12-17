@@ -117,8 +117,20 @@ Container problem-4-frontend-1  Started
 
 ## 9. Backend API URL
 
-- **Via Nginx Proxy (recommended for browser):** `http://localhost:3000/api`
-- **Direct Backend Access (for Postman / curl):** `http://localhost:5000` (health check at `http://localhost:5000/api/health`)
+- **Via Nginx Proxy (recommended for browser):** `http://localhost:3000/api` (also versioned at `/api/v1`)
+- **Direct Backend Access (for Postman / curl):** `http://localhost:5000` (health check at `http://localhost:5000/api/v1/health`)
+
+### Key Phase 1 Security & Auth Endpoints
+- `POST /api/v1/auth/register` — Create agency + `ADMIN` user, set HttpOnly refresh cookie, send verification email
+- `POST /api/v1/auth/login` — Authenticate user, set HttpOnly refresh + CSRF cookies, return short-lived `accessToken`
+- `POST /api/v1/auth/refresh` — Rotate refresh token atomically (with reuse detection + CSRF check)
+- `POST /api/v1/auth/logout` & `POST /api/v1/auth/logout-all` — Revoke current or all sessions and clear cookies
+- `GET /api/v1/auth/me` — Return authenticated user, agency, membership role, and verification state
+- `GET/POST /api/v1/auth/users`, `PATCH /api/v1/auth/users/:userId/role`, `PATCH /api/v1/auth/users/:userId/status` — Agency team & RBAC management (`ADMIN` / `MANAGER`)
+- `POST /api/v1/auth/forgot-password` & `POST /api/v1/auth/reset-password` — One-time hashed password reset + session revocation
+- `POST /api/v1/auth/verify-email` & `POST /api/v1/auth/resend-verification` — Email verification workflow
+
+See [SECURITY_ARCHITECTURE.md](SECURITY_ARCHITECTURE.md) for the complete RBAC matrix, cookie/CSRF settings, Brevo email setup, Prisma migration order, rate limiting, and production deployment checklist.
 
 ---
 
@@ -190,20 +202,26 @@ docker compose up --build -d
 
 ## 17. Run Automated Tests
 
-Automated Jest + Supertest suites (`tests/clients.test.js`, `tests/tasks.test.js`, `tests/auth-isolation.test.js`, `tests/dependencies.test.js`, `tests/overdue.test.js`) run against a local PostgreSQL connection configured in `Problem-4/backend/.env`:
+Automated backend Jest + Supertest suites (`tests/clients.test.js`, `tests/tasks.test.js`, `tests/auth-isolation.test.js`, `tests/dependencies.test.js`, `tests/overdue.test.js`, `tests/refresh-session.test.js`, `tests/rbac.test.js`, `tests/password-reset.test.js`, `tests/email-verification.test.js`, `tests/security-hardening.test.js`) run against PostgreSQL configured in `Problem-4/backend/.env`:
 
 ```bash
 cd Problem-4/backend
 npm install
+npx prisma migrate deploy --config prisma7.config.js
 npm test
 ```
 
-To verify the frontend production bundle locally:
+To run frontend Vitest tests, lint, and verify the production bundle:
 ```bash
 cd Problem-4/frontend
 npm install
+npm test
+npm run lint
 npm run build
 ```
+
+### Brevo Email Setup (Production)
+Set `EMAIL_PROVIDER=brevo`, `BREVO_API_KEY=<your-brevo-v3-api-key>`, `EMAIL_FROM_ADDRESS=<verified-sender>`, `EMAIL_FROM_NAME="Client Task Tracker"`, and `APP_BASE_URL=https://your-frontend-domain` in `.env`. In local development (`EMAIL_PROVIDER=console`), emails are logged with status and message IDs without exposing raw tokens.
 
 ---
 
