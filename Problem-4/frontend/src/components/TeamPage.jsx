@@ -6,8 +6,11 @@ import {
   updateMemberStatus,
 } from '../api/authApi';
 import { isStrongPassword } from '../utils/validation';
-
-const ROLES = ['ADMIN', 'MANAGER', 'EMPLOYEE', 'VIEWER'];
+import {
+  ROLE_LIST,
+  PERMISSION_KEYS,
+  hasPermission,
+} from '../utils/permissions';
 
 export default function TeamPage({ currentUser }) {
   const [users, setUsers] = useState([]);
@@ -22,7 +25,12 @@ export default function TeamPage({ currentUser }) {
   const [creating, setCreating] = useState(false);
   const [createError, setCreateError] = useState('');
 
-  const isAdmin = currentUser?.role === 'ADMIN';
+  const canInvite = hasPermission(currentUser, PERMISSION_KEYS.TEAM_INVITE);
+  const canUpdateRole = hasPermission(
+    currentUser,
+    PERMISSION_KEYS.TEAM_ROLE_UPDATE
+  );
+  const canSuspend = hasPermission(currentUser, PERMISSION_KEYS.TEAM_SUSPEND);
 
   const loadUsers = useCallback(async () => {
     setLoading(true);
@@ -109,7 +117,7 @@ export default function TeamPage({ currentUser }) {
         </div>
       </div>
 
-      {isAdmin && (
+      {canInvite && (
         <form onSubmit={handleCreateUser} className="inline-form-card">
           {createError && (
             <div className="alert alert-error" role="alert">
@@ -151,7 +159,7 @@ export default function TeamPage({ currentUser }) {
             <label className="form-field">
               <span>Role</span>
               <select value={role} onChange={(e) => setRole(e.target.value)}>
-                {ROLES.map((r) => (
+                {ROLE_LIST.map((r) => (
                   <option key={r} value={r}>
                     {r}
                   </option>
@@ -204,24 +212,26 @@ export default function TeamPage({ currentUser }) {
                   </div>
                 </div>
 
-                {isAdmin && (
+                {(canUpdateRole || canSuspend) && (
                   <div className="card-actions">
-                    <select
-                      className="status-select"
-                      value={member.role}
-                      disabled={busyId === member.id}
-                      onChange={(e) =>
-                        handleRoleChange(member.id, e.target.value)
-                      }
-                      aria-label={`Role for ${member.name}`}
-                    >
-                      {ROLES.map((r) => (
-                        <option key={r} value={r}>
-                          {r}
-                        </option>
-                      ))}
-                    </select>
-                    {!isSelf && (
+                    {canUpdateRole && (
+                      <select
+                        className="status-select"
+                        value={member.role}
+                        disabled={busyId === member.id}
+                        onChange={(e) =>
+                          handleRoleChange(member.id, e.target.value)
+                        }
+                        aria-label={`Role for ${member.name}`}
+                      >
+                        {ROLE_LIST.map((r) => (
+                          <option key={r} value={r}>
+                            {r}
+                          </option>
+                        ))}
+                      </select>
+                    )}
+                    {canSuspend && !isSelf && (
                       <button
                         type="button"
                         className={

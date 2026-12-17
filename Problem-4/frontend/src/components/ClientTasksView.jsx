@@ -2,11 +2,17 @@ import { useState, useEffect, useCallback } from 'react';
 import {
   fetchClientTasks,
   createTask,
+  updateTask,
   updateTaskStatus,
   addTaskDependency,
   removeTaskDependency,
 } from '../api/tasksApi';
 import { fetchAgencyUsers } from '../api/authApi';
+import {
+  PERMISSION_KEYS,
+  hasPermission,
+  canUpdateTaskStatus,
+} from '../utils/permissions';
 
 const STATUS_LABELS = {
   todo: 'To Do',
@@ -15,9 +21,13 @@ const STATUS_LABELS = {
 };
 
 export default function ClientTasksView({ client, onBack, user }) {
-  const canManageTasks =
-    user?.role === 'ADMIN' || user?.role === 'MANAGER';
-  const isViewer = user?.role === 'VIEWER';
+  const canCreateTask = hasPermission(user, PERMISSION_KEYS.TASK_CREATE);
+  const canAssignTasks = hasPermission(user, PERMISSION_KEYS.TASK_ASSIGN);
+  const canManageDependencies = hasPermission(
+    user,
+    PERMISSION_KEYS.TASK_DEPENDENCY_MANAGE
+  );
+  const canManageTasks = canCreateTask || canAssignTasks || canManageDependencies;
 
   const [tasks, setTasks] = useState([]);
   const [agencyUsers, setAgencyUsers] = useState([]);
@@ -51,11 +61,11 @@ export default function ClientTasksView({ client, onBack, user }) {
   }, [loadTasks]);
 
   useEffect(() => {
-    if (!canManageTasks) return;
+    if (!canAssignTasks) return;
     fetchAgencyUsers()
       .then((res) => setAgencyUsers(res.data || []))
       .catch(() => setAgencyUsers([]));
-  }, [canManageTasks]);
+  }, [canAssignTasks]);
 
   const handleCreateTask = async (e) => {
     e.preventDefault();
@@ -137,6 +147,25 @@ export default function ClientTasksView({ client, onBack, user }) {
     }
   };
 
+  const handleAssigneeChange = async (taskId, nextAssignee) => {
+    setUpdatingId(taskId);
+    setError('');
+    try {
+      const response = await updateTask(taskId, {
+        assigned_to: nextAssignee || null,
+      });
+      const updatedTask = response.data;
+      setTasks((prev) => prev.map((t) => (t.id === taskId ? updatedTask : t)));
+    } catch (err) {
+      setError(err.message || 'Failed to reassign task.');
+    } finally {
+      setUpdatingId(null);
+    }
+  };
+
+  const activeUsers = agencyUsers.filter(
+    (m) => m.membership_status !== 'SUSPENDED'
+  );
   const userNameById = new Map(agencyUsers.map((u) => [u.id, u.name]));
 
   return (
@@ -198,7 +227,7 @@ export default function ClientTasksView({ client, onBack, user }) {
                 aria-label="Assign task to"
               >
                 <option value="">Unassigned</option>
-                {agencyUsers.map((member) => (
+                {activeUsers.map((member) => (
                   <option key={member.id} value={member.id}>
                     {member.name} ({member.role})
                   </option>
@@ -241,11 +270,7 @@ export default function ClientTasksView({ client, onBack, user }) {
             const availablePrereqs = tasks.filter(
               (other) => other.id !== task.id && !currentDepIds.has(other.id)
             );
-            const canUpdateStatus =
-              canManageTasks ||
-              (!isViewer &&
-                user?.role === 'EMPLOYEE' &&
-                task.assigned_to === user?.id);
+            const canChangeStatus = canUpdateTaskStatus(user, task);
 
             return (
               <div key={task.id} className="task-card task-card-vertical">
@@ -261,7 +286,7 @@ export default function ClientTasksView({ client, onBack, user }) {
                       <span>
                         Due: {task.due_date ? task.due_date : 'No due date'}
                       </span>
-                      {task.assigned_to && (
+                      {task.assigned_to && !canAssignTasks && (
                         <span>
                           Assigned:{' '}
                           {userNameById.get(task.assigned_to) ||
@@ -271,21 +296,41 @@ export default function ClientTasksView({ client, onBack, user }) {
                     </div>
                   </div>
 
-                  {canUpdateStatus && (
+                  {(canChangeStatus || canAssignTasks) && (
                     <div className="card-actions">
-                      <select
-                        className="status-select"
-                        value={task.status}
-                        disabled={updatingId === task.id}
-                        onChange={(e) =>
-                          handleStatusChange(task.id, e.target.value)
-                        }
-                        aria-label={`Status for ${task.title}`}
-                      >
-                        <option value="todo">To Do</option>
-                        <option value="in_progress">In Progress</option>
-                        <option value="done">Done</option>
-                      </select>
+                      {canAssignTasks && (
+                        <select
+                          className="status-select"
+                          value={task.assigned_to || ''}
+                          disabled={updatingId === task.id}
+                          onChange={(e) =>
+                            handleAssigneeChange(task.id, e.target.value)
+                          }
+                          aria-label={`Assignee for ${task.title}`}
+                        >
+                          <option value="">Unassigned</option>
+                          {activeUsers.map((member) => (
+                            <option key={member.id} value={member.id}>
+                              {member.name} ({member.role})
+                            </option>
+                          ))}
+                        </select>
+                      )}
+                      {canChangeStatus && (
+                        <select
+                          className="status-select"
+                          value={task.status}
+                          disabled={updatingId === task.id}
+                          onChange={(e) =>
+                            handleStatusChange(task.id, e.target.value)
+                          }
+                          aria-label={`Status for ${task.title}`}
+                        >
+                          <option value="todo">To Do</option>
+                          <option value="in_progress">In Progress</option>
+                          <option value="done">Done</option>
+                        </select>
+                      )}
                     </div>
                   )}
                 </div>
@@ -300,7 +345,7 @@ export default function ClientTasksView({ client, onBack, user }) {
                           className={`dep-chip dep-chip-${dep.status}`}
                         >
                           {dep.title} ({STATUS_LABELS[dep.status] || dep.status})
-                          {canManageTasks && (
+                          {canManageDependencies && (
                             <button
                               type="button"
                               className="dep-remove-btn"
@@ -320,7 +365,7 @@ export default function ClientTasksView({ client, onBack, user }) {
                     <span className="muted">None</span>
                   )}
 
-                  {canManageTasks && availablePrereqs.length > 0 && (
+                  {canManageDependencies && availablePrereqs.length > 0 && (
                     <div className="dep-add-controls">
                       <select
                         className="dep-select"

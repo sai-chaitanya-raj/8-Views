@@ -7,10 +7,12 @@ import {
 } from './api/apiClient';
 import {
   refreshSession,
+  fetchCurrentUser,
   logoutUser,
   logoutAllSessions,
   resendVerificationEmail,
 } from './api/authApi';
+import { PERMISSION_KEYS, hasPermission } from './utils/permissions';
 import AuthPage from './components/AuthPage';
 import ForgotPasswordPage from './components/ForgotPasswordPage';
 import ResetPasswordPage from './components/ResetPasswordPage';
@@ -43,19 +45,31 @@ export default function App() {
   const [resendError, setResendError] = useState('');
   const [resending, setResending] = useState(false);
 
-  const navigate = useCallback((nextPath, token = '') => {
-    setRoutePath(nextPath);
-    setRouteToken(token);
-    setSelectedClient(null);
-    if (typeof window !== 'undefined' && window.history?.pushState) {
-      const targetUrl = token
-        ? `${nextPath}?token=${encodeURIComponent(token)}`
-        : nextPath;
-      if (window.location.pathname + window.location.search !== targetUrl) {
-        window.history.pushState({}, '', targetUrl);
+  const navigate = useCallback(
+    (nextPath, token = '') => {
+      setRoutePath(nextPath);
+      setRouteToken(token);
+      setSelectedClient(null);
+      if (typeof window !== 'undefined' && window.history?.pushState) {
+        const targetUrl = token
+          ? `${nextPath}?token=${encodeURIComponent(token)}`
+          : nextPath;
+        if (window.location.pathname + window.location.search !== targetUrl) {
+          window.history.pushState({}, '', targetUrl);
+        }
       }
-    }
-  }, []);
+      if (user?.email_verified) {
+        fetchCurrentUser()
+          .then((res) => {
+            if (res?.data?.user) {
+              setUser(res.data.user);
+            }
+          })
+          .catch(() => {});
+      }
+    },
+    [user?.email_verified]
+  );
 
   const clearAuthState = useCallback(() => {
     setAccessToken(null);
@@ -167,7 +181,7 @@ export default function App() {
     );
   }
 
-  const canViewTeam = user?.role === 'ADMIN' || user?.role === 'MANAGER';
+  const canViewTeam = hasPermission(user, PERMISSION_KEYS.TEAM_READ);
   const isVerified = Boolean(user?.email_verified);
 
   const renderMainContent = () => {

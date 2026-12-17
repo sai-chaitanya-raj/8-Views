@@ -11,6 +11,13 @@ export function createTask(clientId, payload) {
   });
 }
 
+export function updateTask(taskId, payload) {
+  return apiRequest(`/tasks/${taskId}`, {
+    method: 'PATCH',
+    body: JSON.stringify(payload),
+  });
+}
+
 export function updateTaskStatus(taskId, status) {
   return apiRequest(`/tasks/${taskId}/status`, {
     method: 'PATCH',

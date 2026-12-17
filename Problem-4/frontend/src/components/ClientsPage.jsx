@@ -1,18 +1,28 @@
 import { useState, useEffect, useCallback } from 'react';
 import {
   fetchClients,
+  fetchArchivedClients,
   createClient,
   updateClient,
   archiveClient,
+  restoreClient,
 } from '../api/clientsApi';
 import ClientFormModal from './ClientFormModal';
+import { PERMISSION_KEYS, hasPermission } from '../utils/permissions';
 
 const PAGE_SIZE = 10;
 
 export default function ClientsPage({ onSelectClient, user }) {
-  const canWrite = user?.role === 'ADMIN' || user?.role === 'MANAGER';
-  const canArchive = user?.role === 'ADMIN';
+  const canWrite = hasPermission(user, PERMISSION_KEYS.CLIENT_CREATE);
+  const canEdit = hasPermission(user, PERMISSION_KEYS.CLIENT_UPDATE);
+  const canArchive = hasPermission(user, PERMISSION_KEYS.CLIENT_ARCHIVE);
+  const canViewArchived = hasPermission(
+    user,
+    PERMISSION_KEYS.CLIENT_ARCHIVED_READ
+  );
+  const canRestore = hasPermission(user, PERMISSION_KEYS.CLIENT_RESTORE);
   const [clients, setClients] = useState([]);
+  const [viewMode, setViewMode] = useState('active');
   const [searchInput, setSearchInput] = useState('');
   const [appliedSearch, setAppliedSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
@@ -33,12 +43,18 @@ export default function ClientsPage({ onSelectClient, user }) {
   const [formSubmitting, setFormSubmitting] = useState(false);
   const [formError, setFormError] = useState('');
   const [archivingId, setArchivingId] = useState(null);
+  const [restoringId, setRestoringId] = useState(null);
+  const effectiveViewMode = canViewArchived ? viewMode : 'active';
 
   const loadClients = useCallback(async () => {
     setLoading(true);
     setError('');
     try {
-      const response = await fetchClients({
+      const fetcher =
+        effectiveViewMode === 'archived'
+          ? fetchArchivedClients
+          : fetchClients;
+      const response = await fetcher({
         search: appliedSearch,
         status: statusFilter,
         page,
@@ -49,11 +65,12 @@ export default function ClientsPage({ onSelectClient, user }) {
         setPagination(response.pagination);
       }
     } catch (err) {
+      setClients([]);
       setError(err.message || 'Failed to load clients.');
     } finally {
       setLoading(false);
     }
-  }, [appliedSearch, statusFilter, page]);
+  }, [appliedSearch, statusFilter, page, effectiveViewMode]);
 
   useEffect(() => {
     loadClients();
@@ -112,16 +129,32 @@ export default function ClientsPage({ onSelectClient, user }) {
     }
   };
 
+  const handleRestoreClient = async (e, client) => {
+    e.stopPropagation();
+    setRestoringId(client.id);
+    setError('');
+    try {
+      await restoreClient(client.id);
+      await loadClients();
+    } catch (err) {
+      setError(err.message || 'Failed to restore client.');
+    } finally {
+      setRestoringId(null);
+    }
+  };
+
   return (
     <section className="page-section">
       <div className="section-header">
         <div>
-          <h1>Clients</h1>
+          <h1>{effectiveViewMode === 'archived' ? 'Archived Clients' : 'Clients'}</h1>
           <p className="subtitle">
-            Click a client to view and manage their tasks.
+            {effectiveViewMode === 'archived'
+              ? 'Restore archived clients when work resumes.'
+              : 'Click a client to view and manage their tasks.'}
           </p>
         </div>
-        {canWrite && (
+        {canWrite && effectiveViewMode === 'active' && (
           <button type="button" className="btn-primary" onClick={openCreateModal}>
             + Add Client
           </button>
@@ -150,6 +183,20 @@ export default function ClientsPage({ onSelectClient, user }) {
           <option value="active">Active</option>
           <option value="paused">Paused</option>
         </select>
+        {canViewArchived && (
+          <select
+            className="status-select"
+            value={effectiveViewMode}
+            onChange={(e) => {
+              setViewMode(e.target.value);
+              setPage(1);
+            }}
+            aria-label="Client archive view"
+          >
+            <option value="active">Active Clients</option>
+            <option value="archived">Archived Clients</option>
+          </select>
+        )}
       </div>
 
       {error && (
@@ -199,61 +246,84 @@ export default function ClientsPage({ onSelectClient, user }) {
         </div>
       ) : (
         <div className="card-list">
-          {clients.map((client) => (
-            <div
-              key={client.id}
-              className="client-card"
-              onClick={() => onSelectClient(client)}
-              role="button"
-              tabIndex={0}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' || e.key === ' ') {
-                  e.preventDefault();
-                  onSelectClient(client);
+          {clients.map((client) => {
+            const isArchivedView = effectiveViewMode === 'archived';
+            return (
+              <div
+                key={client.id}
+                className="client-card"
+                onClick={isArchivedView ? undefined : () => onSelectClient(client)}
+                role={isArchivedView ? undefined : 'button'}
+                tabIndex={isArchivedView ? undefined : 0}
+                onKeyDown={
+                  isArchivedView
+                    ? undefined
+                    : (e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          onSelectClient(client);
+                        }
+                      }
                 }
-              }}
-            >
-              <div className="client-info">
-                <div className="client-title-row">
-                  <h3>{client.name}</h3>
-                  <span className={`badge badge-${client.status}`}>
-                    {client.status}
-                  </span>
+              >
+                <div className="client-info">
+                  <div className="client-title-row">
+                    <h3>{client.name}</h3>
+                    <span className={`badge badge-${client.status}`}>
+                      {client.status}
+                    </span>
+                    {isArchivedView && (
+                      <span className="badge badge-overdue">Archived</span>
+                    )}
+                  </div>
+                  <div className="client-meta">
+                    {client.email && <span>{client.email}</span>}
+                    {client.phone && <span>{client.phone}</span>}
+                    {!client.email && !client.phone && (
+                      <span className="muted">No contact details</span>
+                    )}
+                  </div>
                 </div>
-                <div className="client-meta">
-                  {client.email && <span>{client.email}</span>}
-                  {client.phone && <span>{client.phone}</span>}
-                  {!client.email && !client.phone && (
-                    <span className="muted">No contact details</span>
-                  )}
-                </div>
-              </div>
 
-              {(canWrite || canArchive) && (
-                <div className="card-actions">
-                  {canWrite && (
+                {!isArchivedView && (canEdit || canArchive) && (
+                  <div className="card-actions">
+                    {canEdit && (
+                      <button
+                        type="button"
+                        className="btn-secondary"
+                        onClick={(e) => openEditModal(e, client)}
+                      >
+                        Edit
+                      </button>
+                    )}
+                    {canArchive && (
+                      <button
+                        type="button"
+                        className="btn-danger-outline"
+                        onClick={(e) => handleArchiveClient(e, client)}
+                        disabled={archivingId === client.id}
+                      >
+                        {archivingId === client.id ? 'Archiving...' : 'Archive'}
+                      </button>
+                    )}
+                  </div>
+                )}
+
+                {isArchivedView && canRestore && (
+                  <div className="card-actions">
                     <button
                       type="button"
                       className="btn-secondary"
-                      onClick={(e) => openEditModal(e, client)}
+                      onClick={(e) => handleRestoreClient(e, client)}
+                      disabled={restoringId === client.id}
                     >
-                      Edit
+                      {restoringId === client.id ? 'Restoring...' : 'Restore'}
                     </button>
-                  )}
-                  {canArchive && (
-                    <button
-                      type="button"
-                      className="btn-danger-outline"
-                      onClick={(e) => handleArchiveClient(e, client)}
-                      disabled={archivingId === client.id}
-                    >
-                      {archivingId === client.id ? 'Archiving...' : 'Archive'}
-                    </button>
-                  )}
-                </div>
-              )}
-            </div>
-          ))}
+                  </div>
+                )}
+              </div>
+            );
+          })}
         </div>
       )}
 
