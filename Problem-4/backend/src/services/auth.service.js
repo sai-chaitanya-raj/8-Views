@@ -20,6 +20,11 @@ import {
   sendPasswordReset,
   sendPasswordChangedNotification,
 } from './email/email.service.js';
+import {
+  assertLoginAllowed,
+  recordLoginFailure,
+  recordLoginSuccess,
+} from './loginProtection.service.js';
 import { logSecurityEvent } from '../utils/securityLogger.js';
 
 const BCRYPT_ROUNDS = 12;
@@ -195,6 +200,8 @@ const registerAgencyAndAdmin = async ({
 };
 
 const login = async ({ email, password, agencyId, context = {} }) => {
+  await assertLoginAllowed({ email, ipAddress: context.ipAddress });
+
   const where = { email };
   if (agencyId) {
     where.agency_id = BigInt(agencyId);
@@ -217,6 +224,7 @@ const login = async ({ email, password, agencyId, context = {} }) => {
   }
 
   if (matches.length === 0) {
+    await recordLoginFailure({ email, ipAddress: context.ipAddress });
     await logSecurityEvent({
       eventType: 'LOGIN_FAILED',
       agencyId: agencyId ? BigInt(agencyId) : null,
@@ -246,6 +254,8 @@ const login = async ({ email, password, agencyId, context = {} }) => {
     });
     throw createHttpError(403, 'Agency membership is suspended or inactive');
   }
+
+  recordLoginSuccess({ email, ipAddress: context.ipAddress });
 
   const { accessToken, rawRefreshToken } = await prisma.$transaction((tx) =>
     createSessionAndAccessToken(tx, { user, membership, context })

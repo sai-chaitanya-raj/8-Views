@@ -2,7 +2,9 @@ import 'dotenv/config';
 import cookieParser from 'cookie-parser';
 import cors from 'cors';
 import express from 'express';
-import { getAllowedOrigins } from './config/env.js';
+import helmet from 'helmet';
+import { getAllowedOrigins, isProduction } from './config/env.js';
+import { globalRateLimiter } from './middleware/rateLimit.middleware.js';
 import notFound from './middleware/notFound.middleware.js';
 import errorHandler from './middleware/error.middleware.js';
 import clientRoutes from './routes/client.routes.js';
@@ -12,6 +14,33 @@ import authRoutes from './routes/auth.routes.js';
 
 const app = express();
 const allowedOrigins = getAllowedOrigins();
+
+app.disable('x-powered-by');
+if (isProduction() || process.env.TRUST_PROXY === 'true') {
+  app.set('trust proxy', 1);
+}
+
+app.use(
+  helmet({
+    crossOriginResourcePolicy: { policy: 'cross-origin' },
+  })
+);
+
+if (isProduction() && process.env.ENFORCE_HTTPS === 'true') {
+  app.use((req, res, next) => {
+    const isHealth =
+      req.path === '/api/health' || req.path === '/api/v1/health';
+    const isHttps =
+      req.secure || req.headers['x-forwarded-proto'] === 'https';
+    if (!isHealth && !isHttps) {
+      return res.status(403).json({
+        success: false,
+        message: 'HTTPS is required in production',
+      });
+    }
+    return next();
+  });
+}
 
 app.use(
   cors({
@@ -28,6 +57,8 @@ app.use(
     methods: ['GET', 'POST', 'PATCH', 'PUT', 'DELETE', 'OPTIONS'],
   })
 );
+
+app.use(globalRateLimiter);
 app.use(cookieParser());
 app.use(express.json({ limit: '100kb' }));
 app.use(express.urlencoded({ extended: true, limit: '100kb' }));

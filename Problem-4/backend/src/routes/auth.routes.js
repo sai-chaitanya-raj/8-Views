@@ -21,6 +21,11 @@ import validate from '../middleware/validate.middleware.js';
 import authenticate from '../middleware/auth.middleware.js';
 import { authorizeRoles } from '../middleware/rbac.middleware.js';
 import { requireVerifiedEmail } from '../middleware/verified.middleware.js';
+import {
+  loginRateLimiter,
+  passwordResetRateLimiter,
+  verifyResendRateLimiter,
+} from '../middleware/rateLimit.middleware.js';
 import { PERMISSIONS } from '../config/permissions.js';
 import {
   registerSchema,
@@ -35,14 +40,29 @@ import {
 } from '../validations/auth.validation.js';
 
 router.post('/register', validate(registerSchema), register);
-router.post('/login', validate(loginSchema), login);
+router.post('/login', loginRateLimiter, validate(loginSchema), login);
 router.post('/refresh', refresh);
 router.post('/logout', logout);
 router.post('/logout-all', authenticate, logoutAll);
-router.post('/forgot-password', validate(forgotPasswordSchema), forgotPassword);
-router.post('/reset-password', validate(resetPasswordSchema), resetPassword);
+router.post(
+  '/forgot-password',
+  passwordResetRateLimiter,
+  validate(forgotPasswordSchema),
+  forgotPassword
+);
+router.post(
+  '/reset-password',
+  passwordResetRateLimiter,
+  validate(resetPasswordSchema),
+  resetPassword
+);
 router.post('/verify-email', validate(verifyEmailSchema), verifyEmail);
-router.post('/resend-verification', validate(resendVerificationSchema), resendVerification);
+router.post(
+  '/resend-verification',
+  verifyResendRateLimiter,
+  validate(resendVerificationSchema),
+  resendVerification
+);
 router.get('/me', authenticate, getMe);
 router.get(
   '/users',
