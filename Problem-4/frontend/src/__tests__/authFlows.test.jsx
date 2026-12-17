@@ -542,4 +542,49 @@ describe('Frontend Authentication, Refresh, RBAC & Verification Flows', () => {
     expect(screen.queryByRole('button', { name: '+ Add Task' })).not.toBeInTheDocument();
     expect(screen.queryByLabelText('Assignee for Assigned Task')).not.toBeInTheDocument();
   });
+
+  test('TeamPage Add Member form disables browser credential autofill and starts blank', async () => {
+    const adminUser = {
+      id: '1',
+      agency_id: '10',
+      name: 'Boss Admin',
+      email: 'admin@agency.com',
+      role: 'ADMIN',
+      email_verified: true,
+      agency: { id: '10', name: 'Test Agency' },
+    };
+
+    window.history.pushState({}, '', '/team');
+    globalThis.fetch = vi.fn((url) => {
+      if (url.endsWith('/auth/refresh')) {
+        return mockJsonResponse(200, {
+          success: true,
+          data: { accessToken: 'admin-tok', user: adminUser },
+        });
+      }
+      if (url.endsWith('/auth/users')) {
+        return mockJsonResponse(200, { success: true, data: [] });
+      }
+      return mockJsonResponse(200, { success: true, data: {} });
+    });
+
+    render(<App />);
+
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: '+ Add Member' })).toBeInTheDocument();
+    });
+
+    const emailInput = screen.getByPlaceholderText('member@agency.com');
+    const passwordInput = screen.getByPlaceholderText('Min 8 characters');
+    expect(emailInput.value).toBe('');
+    expect(passwordInput.value).toBe('');
+    expect(emailInput).toHaveAttribute('autocomplete', 'off');
+    expect(passwordInput).toHaveAttribute('autocomplete', 'new-password');
+    expect(emailInput).toHaveAttribute('readonly');
+    expect(passwordInput).toHaveAttribute('readonly');
+
+    fireEvent.focus(emailInput);
+    expect(emailInput).not.toHaveAttribute('readonly');
+    expect(passwordInput).not.toHaveAttribute('readonly');
+  });
 });

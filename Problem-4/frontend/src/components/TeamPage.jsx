@@ -24,6 +24,7 @@ export default function TeamPage({ currentUser }) {
   const [role, setRole] = useState('EMPLOYEE');
   const [creating, setCreating] = useState(false);
   const [createError, setCreateError] = useState('');
+  const [autofillLocked, setAutofillLocked] = useState(true);
 
   const canInvite = hasPermission(currentUser, PERMISSION_KEYS.TEAM_INVITE);
   const canUpdateRole = hasPermission(
@@ -118,7 +119,11 @@ export default function TeamPage({ currentUser }) {
       </div>
 
       {canInvite && (
-        <form onSubmit={handleCreateUser} className="inline-form-card">
+        <form
+          onSubmit={handleCreateUser}
+          className="inline-form-card"
+          autoComplete="off"
+        >
           {createError && (
             <div className="alert alert-error" role="alert">
               {createError}
@@ -129,6 +134,8 @@ export default function TeamPage({ currentUser }) {
               <span>Name *</span>
               <input
                 type="text"
+                name="invite_member_name"
+                autoComplete="off"
                 value={name}
                 onChange={(e) => setName(e.target.value)}
                 placeholder="Member name"
@@ -139,6 +146,11 @@ export default function TeamPage({ currentUser }) {
               <span>Email *</span>
               <input
                 type="email"
+                name="invite_member_email"
+                autoComplete="off"
+                readOnly={autofillLocked}
+                onFocus={() => setAutofillLocked(false)}
+                onMouseDown={() => setAutofillLocked(false)}
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="member@agency.com"
@@ -149,6 +161,11 @@ export default function TeamPage({ currentUser }) {
               <span>Temporary Password *</span>
               <input
                 type="password"
+                name="invite_member_temp_password"
+                autoComplete="new-password"
+                readOnly={autofillLocked}
+                onFocus={() => setAutofillLocked(false)}
+                onMouseDown={() => setAutofillLocked(false)}
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder="Min 8 characters"
