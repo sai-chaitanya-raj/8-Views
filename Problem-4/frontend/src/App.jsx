@@ -22,6 +22,7 @@ import ClientTasksView from './components/ClientTasksView';
 import OverdueDashboard from './components/OverdueDashboard';
 import KanbanBoardPage from './components/KanbanBoardPage';
 import TeamPage from './components/TeamPage';
+import AppShell from './components/AppShell';
 
 const CalendarPage = lazy(() => import('./components/CalendarPage'));
 import UnauthorizedPage from './components/UnauthorizedPage';
@@ -299,72 +300,33 @@ export default function App() {
     return <ClientsPage user={user} onSelectClient={setSelectedClient} />;
   };
 
+  const isAuthUtilityRoute =
+    routePath === '/forgot-password' ||
+    routePath === '/reset-password' ||
+    routePath === '/verify-email';
+
+  if (user && isVerified && !isAuthUtilityRoute) {
+    return (
+      <AppShell
+        user={user}
+        routePath={routePath}
+        selectedClient={selectedClient}
+        canViewTeam={canViewTeam}
+        onNavigate={navigate}
+        onLogout={handleLogout}
+        onLogoutAll={handleLogoutAll}
+      >
+        {renderMainContent()}
+      </AppShell>
+    );
+  }
+
   return (
     <div className="app-shell">
       <header className="app-header">
         <div className="header-inner">
           <div className="header-left">
             <span className="brand">Client Task Tracker</span>
-            {user && isVerified && (
-              <nav className="nav-tabs" aria-label="Primary navigation">
-                <button
-                  type="button"
-                  className={
-                    (routePath === '/' || routePath === '/clients') &&
-                    !selectedClient
-                      ? 'nav-tab active'
-                      : 'nav-tab'
-                  }
-                  onClick={() => navigate('/')}
-                >
-                  Clients
-                </button>
-                <button
-                  type="button"
-                  className={
-                    routePath === '/kanban' && !selectedClient
-                      ? 'nav-tab active'
-                      : 'nav-tab'
-                  }
-                  onClick={() => navigate('/kanban')}
-                >
-                  Kanban
-                </button>
-                <button
-                  type="button"
-                  className={
-                    routePath === '/calendar' && !selectedClient
-                      ? 'nav-tab active'
-                      : 'nav-tab'
-                  }
-                  onClick={() => navigate('/calendar')}
-                >
-                  Calendar
-                </button>
-                <button
-                  type="button"
-                  className={
-                    routePath === '/overdue' && !selectedClient
-                      ? 'nav-tab active'
-                      : 'nav-tab'
-                  }
-                  onClick={() => navigate('/overdue')}
-                >
-                  Overdue Tasks
-                </button>
-                {canViewTeam && (
-                  <button
-                    type="button"
-                    className={
-                      routePath === '/team' ? 'nav-tab active' : 'nav-tab'
-                    }
-                    onClick={() => navigate('/team')}
-                  >
-                    Team
-                  </button>
-                )}
-              </nav>
-            )}
           </div>
           {user && (
             <div className="header-user">
@@ -391,7 +353,7 @@ export default function App() {
           )}
         </div>
       </header>
-      <main className="app-main">{renderMainContent()}</main>
+      <main className="app-main auth-main">{renderMainContent()}</main>
     </div>
   );
 }
