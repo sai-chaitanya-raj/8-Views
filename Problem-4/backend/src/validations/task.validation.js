@@ -1,4 +1,7 @@
 import { z } from 'zod';
+import { isPositiveBigIntString } from '../utils/parseId.js';
+
+const MAX_PG_BIGINT_NUM = 9007199254740991;
 
 const isValidIsoDate = (value) => {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) {
@@ -26,14 +29,30 @@ const optionalDueDateSchema = z
   .optional()
   .transform((val) => (val === '' ? null : val));
 
+const positiveIdInputSchema = (label) =>
+  z
+    .union([
+      z
+        .string()
+        .trim()
+        .refine((val) => isPositiveBigIntString(val), {
+          message: `${label} must be a positive integer`,
+        }),
+      z.number().int().positive().max(MAX_PG_BIGINT_NUM),
+    ])
+    .transform((val) => String(val));
+
 const optionalAssigneeSchema = z
+  .union([positiveIdInputSchema('assigned_to'), z.null()])
+  .optional();
+
+const optionalDescriptionSchema = z
   .union([
-    z.string().trim().regex(/^[1-9]\d*$/, 'assigned_to must be a positive integer'),
-    z.number().int().positive(),
+    z.string().trim().max(5000, 'Description cannot exceed 5000 characters'),
     z.null(),
   ])
   .optional()
-  .transform((val) => (val === undefined ? undefined : val === null ? null : String(val)));
+  .transform((val) => (val === null ? '' : val));
 
 const createTaskSchema = z.object({
   title: z
@@ -42,12 +61,7 @@ const createTaskSchema = z.object({
     .min(1, 'Task title is required')
     .max(200, 'Task title cannot exceed 200 characters'),
 
-  description: z
-    .string()
-    .trim()
-    .max(5000, 'Description cannot exceed 5000 characters')
-    .optional()
-    .or(z.literal('')),
+  description: optionalDescriptionSchema,
 
   due_date: optionalDueDateSchema,
 
@@ -89,12 +103,7 @@ const updateTaskStatusSchema = z.object({
 });
 
 const addDependencySchema = z.object({
-  depends_on_task_id: z
-    .union([
-      z.string().trim().regex(/^[1-9]\d*$/, 'depends_on_task_id must be a positive integer'),
-      z.number().int().positive(),
-    ])
-    .transform((val) => String(val)),
+  depends_on_task_id: positiveIdInputSchema('depends_on_task_id'),
 });
 
 export {

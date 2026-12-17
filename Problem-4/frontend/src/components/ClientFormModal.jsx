@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import { isValidPhoneNumber } from '../utils/validation';
 
 export default function ClientFormModal({
   initialClient,
@@ -13,7 +14,10 @@ export default function ClientFormModal({
   const [phone, setPhone] = useState('');
   const [status, setStatus] = useState('active');
 
+  const [localError, setLocalError] = useState('');
+
   useEffect(() => {
+    setLocalError('');
     if (initialClient) {
       setName(initialClient.name || '');
       setEmail(initialClient.email || '');
@@ -29,10 +33,27 @@ export default function ClientFormModal({
 
   const handleSubmit = (e) => {
     e.preventDefault();
+    const trimmedName = name.trim();
+    const trimmedEmail = email.trim().toLowerCase();
+    const trimmedPhone = phone.trim();
+
+    if (!trimmedName) {
+      setLocalError('Client name is required.');
+      return;
+    }
+
+    if (!isValidPhoneNumber(trimmedPhone)) {
+      setLocalError(
+        'Phone number must be 10 digits, or a valid international number starting with + (10–15 digits).'
+      );
+      return;
+    }
+
+    setLocalError('');
     onSubmit({
-      name: name.trim(),
-      email: email.trim(),
-      phone: phone.trim(),
+      name: trimmedName,
+      email: trimmedEmail,
+      phone: trimmedPhone,
       status,
     });
   };
@@ -52,9 +73,9 @@ export default function ClientFormModal({
           </button>
         </div>
 
-        {errorMessage && (
+        {(localError || errorMessage) && (
           <div className="alert alert-error" role="alert">
-            {errorMessage}
+            {localError || errorMessage}
           </div>
         )}
 
@@ -85,10 +106,10 @@ export default function ClientFormModal({
           <label className="form-field">
             <span>Phone</span>
             <input
-              type="text"
+              type="tel"
               value={phone}
               onChange={(e) => setPhone(e.target.value)}
-              placeholder="+1 555-0100"
+              placeholder="10 digits or +1 555-010-1234"
               maxLength={20}
             />
           </label>

@@ -1,6 +1,7 @@
 import { describe, test, expect, vi, beforeEach } from 'vitest';
 import { render, screen, waitFor, fireEvent } from '@testing-library/react';
 import App from '../App';
+import ClientFormModal from '../components/ClientFormModal';
 import {
   apiRequest,
   setAccessToken,
@@ -321,5 +322,31 @@ describe('Frontend Authentication, Refresh, RBAC & Verification Flows', () => {
       expect(screen.getByRole('heading', { name: 'Sign In' })).toBeInTheDocument();
     });
     expect(getAccessToken()).toBeNull();
+  });
+
+  test('rejects 11-digit phone number client-side in ClientFormModal before calling API', () => {
+    const onSubmit = vi.fn();
+    render(
+      <ClientFormModal
+        initialClient={null}
+        onSubmit={onSubmit}
+        onClose={vi.fn()}
+        submitting={false}
+        errorMessage=""
+      />
+    );
+
+    fireEvent.change(screen.getByPlaceholderText('e.g. Acme Studio'), {
+      target: { value: 'Phone Test Client' },
+    });
+    fireEvent.change(screen.getByPlaceholderText('10 digits or +1 555-010-1234'), {
+      target: { value: '12345678901' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Create Client' }));
+
+    expect(onSubmit).not.toHaveBeenCalled();
+    expect(
+      screen.getByText(/phone number must be 10 digits/i)
+    ).toBeInTheDocument();
   });
 });

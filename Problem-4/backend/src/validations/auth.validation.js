@@ -1,5 +1,10 @@
 import { z } from 'zod';
 import { ROLE_LIST, MEMBERSHIP_STATUSES } from '../config/permissions.js';
+import {
+  emailSchema,
+  strongPasswordSchema,
+  positiveBigIntStringSchema,
+} from './common.js';
 
 const registerSchema = z.object({
   agencyName: z
@@ -14,32 +19,20 @@ const registerSchema = z.object({
     .min(1, 'Full name is required')
     .max(150, 'Name cannot exceed 150 characters'),
 
-  email: z
-    .string()
-    .trim()
-    .toLowerCase()
-    .max(255, 'Email cannot exceed 255 characters')
-    .pipe(z.email('Please provide a valid email address')),
+  email: emailSchema,
 
-  password: z
-    .string()
-    .min(8, 'Password must be at least 8 characters long')
-    .max(100, 'Password cannot exceed 100 characters'),
+  password: strongPasswordSchema,
 });
 
 const loginSchema = z.object({
-  email: z
-    .string()
-    .trim()
-    .toLowerCase()
-    .pipe(z.email('Please provide a valid email address')),
+  email: emailSchema,
 
-  password: z.string().min(1, 'Password is required'),
-
-  agencyId: z
+  password: z
     .string()
-    .regex(/^[1-9]\d*$/, 'agencyId must be a positive integer')
-    .optional(),
+    .min(1, 'Password is required')
+    .max(100, 'Password cannot exceed 100 characters'),
+
+  agencyId: positiveBigIntStringSchema('agencyId').optional(),
 });
 
 const createAgencyUserSchema = z.object({
@@ -49,17 +42,9 @@ const createAgencyUserSchema = z.object({
     .min(1, 'Full name is required')
     .max(150, 'Name cannot exceed 150 characters'),
 
-  email: z
-    .string()
-    .trim()
-    .toLowerCase()
-    .max(255, 'Email cannot exceed 255 characters')
-    .pipe(z.email('Please provide a valid email address')),
+  email: emailSchema,
 
-  password: z
-    .string()
-    .min(8, 'Password must be at least 8 characters long')
-    .max(100, 'Password cannot exceed 100 characters'),
+  password: strongPasswordSchema,
 
   role: z.enum(ROLE_LIST).default('EMPLOYEE'),
 });
@@ -73,46 +58,24 @@ const updateMemberStatusSchema = z.object({
 });
 
 const forgotPasswordSchema = z.object({
-  email: z
-    .string()
-    .trim()
-    .toLowerCase()
-    .max(255, 'Email cannot exceed 255 characters')
-    .pipe(z.email('Please provide a valid email address')),
+  email: emailSchema,
 
-  agencyId: z
-    .string()
-    .regex(/^[1-9]\d*$/, 'agencyId must be a positive integer')
-    .optional(),
+  agencyId: positiveBigIntStringSchema('agencyId').optional(),
 });
 
 const resetPasswordSchema = z.object({
-  token: z.string().trim().min(10, 'Invalid password reset token'),
-  password: z
-    .string()
-    .min(8, 'Password must be at least 8 characters long')
-    .max(100, 'Password cannot exceed 100 characters')
-    .regex(/[A-Za-z]/, 'Password must contain at least one letter')
-    .regex(/\d/, 'Password must contain at least one number'),
+  token: z.string().trim().min(10, 'Invalid password reset token').max(512),
+  password: strongPasswordSchema,
 });
 
 const verifyEmailSchema = z.object({
-  token: z.string().trim().min(10, 'Invalid email verification token'),
+  token: z.string().trim().min(10, 'Invalid email verification token').max(512),
 });
 
 const resendVerificationSchema = z.object({
-  email: z
-    .string()
-    .trim()
-    .toLowerCase()
-    .max(255, 'Email cannot exceed 255 characters')
-    .pipe(z.email('Please provide a valid email address'))
-    .optional(),
+  email: emailSchema.optional(),
 
-  agencyId: z
-    .string()
-    .regex(/^[1-9]\d*$/, 'agencyId must be a positive integer')
-    .optional(),
+  agencyId: positiveBigIntStringSchema('agencyId').optional(),
 });
 
 export {

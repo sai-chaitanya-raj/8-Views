@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { loginUser, registerAgency } from '../api/authApi';
+import { isStrongPassword } from '../utils/validation';
 
 export default function AuthPage({
   onAuthSuccess,
@@ -16,6 +17,12 @@ export default function AuthPage({
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (mode === 'register' && !isStrongPassword(password)) {
+      setError(
+        'Password must be 8–100 characters and include at least one letter and one number.'
+      );
+      return;
+    }
     setSubmitting(true);
     setError('');
     try {
@@ -123,7 +130,9 @@ export default function AuthPage({
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               placeholder={
-                mode === 'register' ? 'Minimum 8 characters' : 'Enter password'
+                mode === 'register'
+                  ? 'Min 8 chars (letter + number)'
+                  : 'Enter password'
               }
               required
               minLength={mode === 'register' ? 8 : 1}

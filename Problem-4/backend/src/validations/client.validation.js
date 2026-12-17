@@ -1,5 +1,5 @@
-
 import { z } from 'zod';
+import { optionalEmailSchema, optionalPhoneSchema } from './common.js';
 
 const createClientSchema = z.object({
   name: z
@@ -8,30 +8,11 @@ const createClientSchema = z.object({
     .min(1, 'Client name is required')
     .max(150, 'Client name cannot exceed 150 characters'),
 
-  
-email: z
-  .string()
-  .trim()
-  .max(255, 'Email cannot exceed 255 characters')
-  .pipe(
-    z.union([
-      z.email('Please provide a valid email address'),
-      z.literal(''),
-    ])
-  )
-  .optional(),
+  email: optionalEmailSchema,
 
-  
-  phone: z
-    .string()
-    .trim()
-    .max(20, 'Phone number cannot exceed 20 characters')
-    .optional()
-    .or(z.literal('')),
+  phone: optionalPhoneSchema,
 
-  status: z
-    .enum(['active', 'paused'])
-    .default('active'),
+  status: z.enum(['active', 'paused']).default('active'),
 });
 
 const updateClientSchema = z
@@ -43,24 +24,9 @@ const updateClientSchema = z
       .max(150, 'Client name cannot exceed 150 characters')
       .optional(),
 
-    email: z
-      .string()
-      .trim()
-      .max(255, 'Email cannot exceed 255 characters')
-      .pipe(
-        z.union([
-          z.email('Please provide a valid email address'),
-          z.literal(''),
-        ])
-      )
-      .optional(),
+    email: optionalEmailSchema,
 
-    phone: z
-      .string()
-      .trim()
-      .max(20, 'Phone number cannot exceed 20 characters')
-      .optional()
-      .or(z.literal('')),
+    phone: optionalPhoneSchema,
 
     status: z.enum(['active', 'paused']).optional(),
   })
@@ -83,14 +49,17 @@ const listClientsQuerySchema = z.object({
 
   page: z
     .string()
-    .regex(/^[1-9]\d*$/, 'page must be a positive integer')
+    .regex(/^[1-9]\d{0,6}$/, 'page must be a positive integer')
     .transform(Number)
+    .refine((val) => val >= 1 && val <= 100000, {
+      message: 'page must be between 1 and 100000',
+    })
     .optional()
     .default(1),
 
   limit: z
     .string()
-    .regex(/^[1-9]\d*$/, 'limit must be a positive integer')
+    .regex(/^[1-9]\d{0,2}$/, 'limit must be a positive integer')
     .transform(Number)
     .refine((val) => val >= 1 && val <= 100, {
       message: 'limit must be between 1 and 100',

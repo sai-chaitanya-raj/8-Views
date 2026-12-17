@@ -5,6 +5,7 @@ import {
   updateMemberRole,
   updateMemberStatus,
 } from '../api/authApi';
+import { isStrongPassword } from '../utils/validation';
 
 const ROLES = ['ADMIN', 'MANAGER', 'EMPLOYEE', 'VIEWER'];
 
@@ -42,6 +43,12 @@ export default function TeamPage({ currentUser }) {
 
   const handleCreateUser = async (e) => {
     e.preventDefault();
+    if (!isStrongPassword(password)) {
+      setCreateError(
+        'Password must be 8–100 characters and include at least one letter and one number.'
+      );
+      return;
+    }
     setCreating(true);
     setCreateError('');
     try {
