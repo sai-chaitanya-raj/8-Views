@@ -1205,26 +1205,105 @@ button:disabled {
   border-radius: 8px;
 }
 
-.fc-task-priority-high {
-  background-color: #fee2e2;
-  border-color: #ef4444;
-  color: #991b1b;
+.fc .fc-daygrid-event {
+  border-radius: 6px;
+  padding: 2px 6px;
+  font-size: 0.82rem;
+  font-weight: 600;
+  cursor: pointer;
 }
 
-.fc-task-priority-medium {
-  background-color: #dbeafe;
-  border-color: #3b82f6;
-  color: #1e3a8a;
+.fc .fc-daygrid-event .fc-event-main,
+.fc .fc-daygrid-event .fc-event-title,
+.fc .fc-h-event .fc-event-main,
+.fc .fc-h-event .fc-event-title {
+  color: #ffffff;
+  font-weight: 600;
 }
 
-.fc-task-priority-low {
-  background-color: #ecfeff;
-  border-color: #06b6d4;
-  color: #155e75;
+.fc-h-event.fc-task-priority-high,
+.fc-daygrid-event.fc-task-priority-high {
+  --fc-event-bg-color: #b91c1c;
+  --fc-event-border-color: #991b1b;
+  --fc-event-text-color: #ffffff;
+  background-color: #b91c1c;
+  border-color: #991b1b;
+  color: #ffffff;
 }
 
-.fc-task-status-done {
-  opacity: 0.72;
+.fc-h-event.fc-task-priority-high:hover,
+.fc-daygrid-event.fc-task-priority-high:hover {
+  background-color: #991b1b;
+}
+
+.fc-h-event.fc-task-priority-medium,
+.fc-daygrid-event.fc-task-priority-medium {
+  --fc-event-bg-color: #1d4ed8;
+  --fc-event-border-color: #1e40af;
+  --fc-event-text-color: #ffffff;
+  background-color: #1d4ed8;
+  border-color: #1e40af;
+  color: #ffffff;
+}
+
+.fc-h-event.fc-task-priority-medium:hover,
+.fc-daygrid-event.fc-task-priority-medium:hover {
+  background-color: #1e40af;
+}
+
+.fc-h-event.fc-task-priority-low,
+.fc-daygrid-event.fc-task-priority-low {
+  --fc-event-bg-color: #0f766e;
+  --fc-event-border-color: #115e59;
+  --fc-event-text-color: #ffffff;
+  background-color: #0f766e;
+  border-color: #115e59;
+  color: #ffffff;
+}
+
+.fc-h-event.fc-task-priority-low:hover,
+.fc-daygrid-event.fc-task-priority-low:hover {
+  background-color: #115e59;
+}
+
+.fc-h-event.fc-task-status-done,
+.fc-daygrid-event.fc-task-status-done {
+  --fc-event-bg-color: #334155;
+  --fc-event-border-color: #1e293b;
+  --fc-event-text-color: #f8fafc;
+  background-color: #334155;
+  border-color: #1e293b;
+  color: #f8fafc;
+  opacity: 0.9;
+}
+
+.fc-h-event.fc-task-status-done .fc-event-title,
+.fc-daygrid-event.fc-task-status-done .fc-event-title {
+  text-decoration: line-through;
+}
+
+.fc .fc-list-event {
+  cursor: pointer;
+}
+
+.fc .fc-list-event.fc-task-priority-high .fc-list-event-dot {
+  border-color: #b91c1c;
+}
+
+.fc .fc-list-event.fc-task-priority-medium .fc-list-event-dot {
+  border-color: #1d4ed8;
+}
+
+.fc .fc-list-event.fc-task-priority-low .fc-list-event-dot {
+  border-color: #0f766e;
+}
+
+.fc .fc-list-event.fc-task-status-done .fc-list-event-dot {
+  border-color: #334155;
+}
+
+.fc .fc-list-event.fc-task-status-done .fc-list-event-title {
+  color: #475569;
   text-decoration: line-through;
 }
 
