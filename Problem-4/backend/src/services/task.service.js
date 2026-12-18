@@ -1,7 +1,24 @@
 import prisma from '../lib/prisma.js';
 import { createHttpError } from '../utils/parseId.js';
 import { findActiveClientOrThrow } from './client.service.js';
+import { recordActivity, recordActivityBatch } from './activity.service.js';
 import { ROLES, MEMBERSHIP_STATUSES } from '../config/permissions.js';
+
+const formatUserNamesMap = async (tx, agencyId, userIds) => {
+  const validIds = userIds.filter(Boolean);
+  if (validIds.length === 0) return new Map();
+  const rows = await tx.users.findMany({
+    where: {
+      agency_id: agencyId,
+      id: { in: validIds },
+    },
+    select: { id: true, name: true },
+  });
+  return new Map(rows.map((u) => [u.id.toString(), u.name]));
+};
+
+const formatIsoDateOnly = (val) =>
+  val ? val.toISOString().slice(0, 10) : null;
 
 const toUtcDateOrNull = (dateStr) => {
   if (!dateStr) return null;
@@ -171,28 +188,86 @@ const getTasksByClient = async (agencyId, clientId, actor = null) => {
   return tasks.map(mapTaskWithDependencies);
 };
 
-const createTask = async (agencyId, clientId, taskData, createdBy) => {
+const createTask = async (
+  agencyId,
+  clientId,
+  taskData,
+  createdBy,
+  actor = null
+) => {
   await findActiveClientOrThrow(agencyId, clientId);
   const [creatorId, assigneeId] = await Promise.all([
     resolveCreatorId(agencyId, createdBy),
     resolveAssigneeId(agencyId, taskData.assigned_to),
   ]);
 
-  const created = await prisma.tasks.create({
-    data: {
-      agency_id: agencyId,
-      client_id: clientId,
-      created_by: creatorId,
-      ...(assigneeId !== undefined && { assigned_to: assigneeId }),
-      title: taskData.title,
-      description: taskData.description || null,
-      due_date: toUtcDateOrNull(taskData.due_date),
-      status: taskData.status,
-      ...(taskData.priority !== undefined && { priority: taskData.priority }),
-    },
-  });
+  const effectiveActor = actor || (creatorId ? { userId: creatorId } : null);
 
-  return { ...created, dependencies: [] };
+  return prisma.$transaction(async (tx) => {
+    const created = await tx.tasks.create({
+      data: {
+        agency_id: agencyId,
+        client_id: clientId,
+        created_by: creatorId,
+        ...(assigneeId !== undefined && { assigned_to: assigneeId }),
+        title: taskData.title,
+        description: taskData.description || null,
+        due_date: toUtcDateOrNull(taskData.due_date),
+        status: taskData.status,
+        ...(taskData.priority !== undefined && { priority: taskData.priority }),
+      },
+    });
+
+    const assigneeNameMap = await formatUserNamesMap(tx, agencyId, [
+      created.assigned_to,
+    ]);
+    const assigneeName = created.assigned_to
+      ? assigneeNameMap.get(created.assigned_to.toString()) || 'Team Member'
+      : null;
+
+    const activityEntries = [
+      {
+        clientId,
+        action: 'TASK_CREATED',
+        category: 'task',
+        entityType: 'task',
+        entityId: created.id,
+        description: `Created task "${created.title}"`,
+        metadata: {
+          taskTitle: created.title,
+          status: created.status,
+          priority: created.priority,
+          dueDate: formatIsoDateOnly(created.due_date),
+          assigneeId: created.assigned_to
+            ? created.assigned_to.toString()
+            : null,
+          assigneeName,
+        },
+      },
+    ];
+
+    if (created.assigned_to) {
+      activityEntries.push({
+        clientId,
+        action: 'TASK_ASSIGNED',
+        category: 'task',
+        entityType: 'task',
+        entityId: created.id,
+        description: `Assigned task "${created.title}" to ${assigneeName}`,
+        metadata: {
+          taskTitle: created.title,
+          previousAssignee: null,
+          newAssignee: assigneeName,
+          previousAssigneeId: null,
+          assigneeId: created.assigned_to.toString(),
+        },
+      });
+    }
+
+    await recordActivityBatch(tx, agencyId, effectiveActor, activityEntries);
+
+    return { ...created, dependencies: [] };
+  });
 };
 
 const updateTask = async (
@@ -284,6 +359,123 @@ const updateTask = async (
       },
     });
 
+    const activityEntries = [];
+    const prevAssigneeStr = existingTask.assigned_to
+      ? existingTask.assigned_to.toString()
+      : null;
+    const nextAssigneeStr = updated.assigned_to
+      ? updated.assigned_to.toString()
+      : null;
+
+    if (assigneeId !== undefined && prevAssigneeStr !== nextAssigneeStr) {
+      const nameMap = await formatUserNamesMap(tx, agencyId, [
+        existingTask.assigned_to,
+        updated.assigned_to,
+      ]);
+      const prevName = prevAssigneeStr ? nameMap.get(prevAssigneeStr) || 'User' : null;
+      const nextName = nextAssigneeStr ? nameMap.get(nextAssigneeStr) || 'User' : 'Unassigned';
+      const isInitialAssign = prevAssigneeStr === null && nextAssigneeStr !== null;
+
+      activityEntries.push({
+        clientId: updated.client_id,
+        action: isInitialAssign ? 'TASK_ASSIGNED' : 'TASK_REASSIGNED',
+        category: 'task',
+        entityType: 'task',
+        entityId: updated.id,
+        description: isInitialAssign
+          ? `Assigned task "${updated.title}" to ${nextName}`
+          : `Reassigned task "${updated.title}" from ${prevName || 'Unassigned'} to ${nextName}`,
+        metadata: {
+          taskTitle: updated.title,
+          previousAssignee: prevName || 'Unassigned',
+          newAssignee: nextName,
+          previousAssigneeId: prevAssigneeStr,
+          assigneeId: nextAssigneeStr,
+        },
+      });
+    }
+
+    if (taskData.status !== undefined && taskData.status !== existingTask.status) {
+      const isDone = updated.status === 'done';
+      activityEntries.push({
+        clientId: updated.client_id,
+        action: isDone ? 'TASK_COMPLETED' : 'TASK_STATUS_CHANGED',
+        category: 'task',
+        entityType: 'task',
+        entityId: updated.id,
+        description: isDone
+          ? `Completed task "${updated.title}"`
+          : `Changed status of "${updated.title}" from ${existingTask.status} to ${updated.status}`,
+        metadata: {
+          taskTitle: updated.title,
+          previousStatus: existingTask.status,
+          newStatus: updated.status,
+          assigneeId: nextAssigneeStr,
+        },
+      });
+    }
+
+    if (
+      taskData.priority !== undefined &&
+      taskData.priority !== existingTask.priority
+    ) {
+      activityEntries.push({
+        clientId: updated.client_id,
+        action: 'TASK_PRIORITY_CHANGED',
+        category: 'task',
+        entityType: 'task',
+        entityId: updated.id,
+        description: `Changed priority of "${updated.title}" from ${existingTask.priority} to ${updated.priority}`,
+        metadata: {
+          taskTitle: updated.title,
+          previousPriority: existingTask.priority,
+          newPriority: updated.priority,
+          assigneeId: nextAssigneeStr,
+        },
+      });
+    }
+
+    const prevDue = formatIsoDateOnly(existingTask.due_date);
+    const nextDue = formatIsoDateOnly(updated.due_date);
+    if (taskData.due_date !== undefined && prevDue !== nextDue) {
+      activityEntries.push({
+        clientId: updated.client_id,
+        action: 'TASK_DUE_DATE_CHANGED',
+        category: 'task',
+        entityType: 'task',
+        entityId: updated.id,
+        description: `Updated deadline of "${updated.title}" from ${prevDue || 'none'} to ${nextDue || 'none'}`,
+        metadata: {
+          taskTitle: updated.title,
+          previousDueDate: prevDue,
+          newDueDate: nextDue,
+          assigneeId: nextAssigneeStr,
+        },
+      });
+    }
+
+    const titleChanged =
+      taskData.title !== undefined && taskData.title !== existingTask.title;
+    const descChanged =
+      taskData.description !== undefined &&
+      (taskData.description || null) !== (existingTask.description || null);
+    if (titleChanged || descChanged) {
+      activityEntries.push({
+        clientId: updated.client_id,
+        action: 'TASK_UPDATED',
+        category: 'task',
+        entityType: 'task',
+        entityId: updated.id,
+        description: `Updated task "${updated.title}"`,
+        metadata: {
+          taskTitle: updated.title,
+          assigneeId: nextAssigneeStr,
+        },
+      });
+    }
+
+    await recordActivityBatch(tx, agencyId, actor, activityEntries);
+
     return mapTaskWithDependencies(updated);
   });
 };
@@ -354,6 +546,28 @@ const updateTaskStatus = async (
         },
       },
     });
+
+    if (existingTask.status !== status) {
+      const isDone = status === 'done';
+      await recordActivity(tx, {
+        agencyId,
+        clientId: updated.client_id,
+        actor,
+        action: isDone ? 'TASK_COMPLETED' : 'TASK_STATUS_CHANGED',
+        category: 'task',
+        entityType: 'task',
+        entityId: updated.id,
+        description: isDone
+          ? `Completed task "${updated.title}"`
+          : `Changed status of "${updated.title}" from ${existingTask.status} to ${status}`,
+        metadata: {
+          taskTitle: updated.title,
+          previousStatus: existingTask.status,
+          newStatus: status,
+          assigneeId: updated.assigned_to ? updated.assigned_to.toString() : null,
+        },
+      });
+    }
 
     return mapTaskWithDependencies(updated);
   });
@@ -435,7 +649,12 @@ const wouldCreateCycle = async (agencyId, taskId, dependsOnTaskId, tx = prisma) 
   return false;
 };
 
-const addTaskDependency = async (agencyId, taskId, dependsOnTaskId) => {
+const addTaskDependency = async (
+  agencyId,
+  taskId,
+  dependsOnTaskId,
+  actor = null
+) => {
   if (taskId === dependsOnTaskId) {
     throw createHttpError(400, 'A task cannot depend on itself');
   }
@@ -492,26 +711,68 @@ const addTaskDependency = async (agencyId, taskId, dependsOnTaskId) => {
       },
     });
 
+    await recordActivity(tx, {
+      agencyId,
+      clientId: task.client_id,
+      actor,
+      action: 'TASK_DEPENDENCY_ADDED',
+      category: 'task',
+      entityType: 'task',
+      entityId: taskId,
+      description: `Linked prerequisite "${prerequisite.title}" to "${task.title}"`,
+      metadata: {
+        taskTitle: task.title,
+        prerequisiteTitle: prerequisite.title,
+        assigneeId: task.assigned_to ? task.assigned_to.toString() : null,
+      },
+    });
+
     return getTaskDependencies(agencyId, taskId, null, tx);
   });
 };
 
-const removeTaskDependency = async (agencyId, taskId, dependsOnTaskId) => {
-  await findTaskOrThrow(agencyId, taskId, { requireActiveClient: true });
+const removeTaskDependency = async (
+  agencyId,
+  taskId,
+  dependsOnTaskId,
+  actor = null
+) => {
+  return prisma.$transaction(async (tx) => {
+    const task = await findTaskOrThrow(agencyId, taskId, {
+      tx,
+      requireActiveClient: true,
+    });
 
-  const deleted = await prisma.task_dependencies.deleteMany({
-    where: {
-      task_id: taskId,
-      depends_on_task_id: dependsOnTaskId,
-      agency_id: agencyId,
-    },
+    const deleted = await tx.task_dependencies.deleteMany({
+      where: {
+        task_id: taskId,
+        depends_on_task_id: dependsOnTaskId,
+        agency_id: agencyId,
+      },
+    });
+
+    if (deleted.count === 0) {
+      throw createHttpError(404, 'Dependency not found');
+    }
+
+    await recordActivity(tx, {
+      agencyId,
+      clientId: task.client_id,
+      actor,
+      action: 'TASK_DEPENDENCY_REMOVED',
+      category: 'task',
+      entityType: 'task',
+      entityId: taskId,
+      description: `Removed prerequisite from task "${task.title}"`,
+      metadata: {
+        taskTitle: task.title,
+        dependsOnTaskId: dependsOnTaskId.toString(),
+        assigneeId: task.assigned_to ? task.assigned_to.toString() : null,
+      },
+    });
+
+    return getTaskDependencies(agencyId, taskId, null, tx);
   });
-
-  if (deleted.count === 0) {
-    throw createHttpError(404, 'Dependency not found');
-  }
-
-  return getTaskDependencies(agencyId, taskId);
 };
 
 const getOverdueTasks = async (agencyId, actor = null) => {

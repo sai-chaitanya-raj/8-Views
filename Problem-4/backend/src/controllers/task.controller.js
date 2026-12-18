@@ -51,7 +51,8 @@ const createTask = async (req, res, next) => {
       agencyId,
       clientId,
       req.body,
-      createdBy
+      createdBy,
+      req.user
     );
 
     res.status(201).json({
@@ -143,7 +144,8 @@ const addTaskDependency = async (req, res, next) => {
     const dependencies = await taskService.addTaskDependency(
       agencyId,
       taskId,
-      dependsOnTaskId
+      dependsOnTaskId,
+      req.user
     );
 
     res.status(201).json({
@@ -168,7 +170,8 @@ const removeTaskDependency = async (req, res, next) => {
     const dependencies = await taskService.removeTaskDependency(
       agencyId,
       taskId,
-      dependsOnTaskId
+      dependsOnTaskId,
+      req.user
     );
 
     res.status(200).json({

@@ -51,9 +51,41 @@ const listNotesQuerySchema = z
   })
   .strict();
 
+const listActivityQuerySchema = z
+  .object({
+    category: z
+      .enum(['all', 'client', 'task', 'note'], {
+        message: 'category must be one of: all, client, task, note',
+      })
+      .optional()
+      .default('all'),
+
+    page: z
+      .string()
+      .regex(/^[1-9]\d{0,5}$/, 'page must be a positive integer')
+      .transform(Number)
+      .refine((val) => val >= 1 && val <= 100000, {
+        message: 'page must be between 1 and 100000',
+      })
+      .optional()
+      .default(1),
+
+    limit: z
+      .string()
+      .regex(/^[1-9]\d{0,2}$/, 'limit must be a positive integer')
+      .transform(Number)
+      .refine((val) => val >= 1 && val <= 100, {
+        message: 'limit must be between 1 and 100',
+      })
+      .optional()
+      .default(15),
+  })
+  .strict();
+
 export {
   MAX_NOTE_LENGTH,
   createNoteSchema,
   updateNoteSchema,
   listNotesQuerySchema,
+  listActivityQuerySchema,
 };

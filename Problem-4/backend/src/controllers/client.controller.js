@@ -81,7 +81,7 @@ const createClient = async (req, res, next) => {
   try {
     const agencyId = req.user.agencyId;
 
-    const client = await clientService.createClient(agencyId, req.body);
+    const client = await clientService.createClient(agencyId, req.body, req.user);
 
     res.status(201).json({
       success: true,
@@ -101,7 +101,8 @@ const updateClient = async (req, res, next) => {
     const client = await clientService.updateClient(
       agencyId,
       clientId,
-      req.body
+      req.body,
+      req.user
     );
 
     res.status(200).json({
@@ -119,7 +120,11 @@ const archiveClient = async (req, res, next) => {
     const agencyId = req.user.agencyId;
     const clientId = parseId(req.params.clientId, 'clientId');
 
-    const client = await clientService.archiveClient(agencyId, clientId);
+    const client = await clientService.archiveClient(
+      agencyId,
+      clientId,
+      req.user
+    );
 
     res.status(200).json({
       success: true,
@@ -136,7 +141,11 @@ const restoreClient = async (req, res, next) => {
     const agencyId = req.user.agencyId;
     const clientId = parseId(req.params.clientId, 'clientId');
 
-    const client = await clientService.restoreClient(agencyId, clientId);
+    const client = await clientService.restoreClient(
+      agencyId,
+      clientId,
+      req.user
+    );
 
     res.status(200).json({
       success: true,

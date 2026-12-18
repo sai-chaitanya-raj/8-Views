@@ -16,6 +16,7 @@ import {
   createClientNote,
   updateClientNote,
   deleteClientNote,
+  getClientActivity,
 } from '../controllers/workspace.controller.js';
 
 import authenticate from '../middleware/auth.middleware.js';
@@ -33,6 +34,7 @@ import {
   createNoteSchema,
   updateNoteSchema,
   listNotesQuerySchema,
+  listActivityQuerySchema,
 } from '../validations/workspace.validation.js';
 
 router.use(authenticate, requireVerifiedEmail);
@@ -120,6 +122,13 @@ router.delete(
     PERMISSION_KEYS.NOTE_DELETE_OWN
   ),
   deleteClientNote
+);
+
+router.get(
+  '/clients/:clientId/activity',
+  authorizePermissions(PERMISSION_KEYS.ACTIVITY_READ),
+  validate(listActivityQuerySchema, 'query'),
+  getClientActivity
 );
 
 export default router;

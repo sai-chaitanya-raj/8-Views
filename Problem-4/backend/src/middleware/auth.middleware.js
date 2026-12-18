@@ -55,6 +55,7 @@ const authenticate = async (req, res, next) => {
 
     req.user = {
       userId,
+      userName: session.users.name,
       agencyId,
       role: membership.role,
       membershipStatus: membership.status,

@@ -1,11 +1,17 @@
 import prisma from '../lib/prisma.js';
 import { createHttpError } from '../utils/parseId.js';
 import { findActiveClientOrThrow } from './client.service.js';
+import { recordActivity } from './activity.service.js';
 import {
   ROLES,
   PERMISSION_KEYS,
   hasPermission,
 } from '../config/permissions.js';
+
+const buildNotePreview = (text) => {
+  const trimmed = String(text || '').trim();
+  return trimmed.length > 120 ? `${trimmed.slice(0, 117)}...` : trimmed;
+};
 
 const AUTHOR_SELECT = {
   id: true,
@@ -154,6 +160,20 @@ const createClientNote = async (agencyId, clientId, content, actor) => {
       },
     });
 
+    await recordActivity(tx, {
+      agencyId,
+      clientId,
+      actor,
+      action: 'NOTE_CREATED',
+      category: 'note',
+      entityType: 'note',
+      entityId: created.id,
+      description: 'Added an internal client note',
+      metadata: {
+        notePreview: buildNotePreview(created.content),
+      },
+    });
+
     return created;
   });
 };
@@ -210,7 +230,7 @@ const updateClientNote = async (
       );
     }
 
-    return tx.client_notes.update({
+    const updated = await tx.client_notes.update({
       where: { id_agency_id: { id: noteId, agency_id: agencyId } },
       data: {
         content,
@@ -229,6 +249,24 @@ const updateClientNote = async (
         },
       },
     });
+
+    if (existing.content !== content) {
+      await recordActivity(tx, {
+        agencyId,
+        clientId,
+        actor,
+        action: 'NOTE_UPDATED',
+        category: 'note',
+        entityType: 'note',
+        entityId: updated.id,
+        description: 'Edited an internal client note',
+        metadata: {
+          notePreview: buildNotePreview(updated.content),
+        },
+      });
+    }
+
+    return updated;
   });
 };
 
@@ -267,6 +305,20 @@ const deleteClientNote = async (agencyId, clientId, noteId, actor) => {
 
     await tx.client_notes.delete({
       where: { id_agency_id: { id: noteId, agency_id: agencyId } },
+    });
+
+    await recordActivity(tx, {
+      agencyId,
+      clientId,
+      actor,
+      action: 'NOTE_DELETED',
+      category: 'note',
+      entityType: 'note',
+      entityId: existing.id,
+      description: 'Deleted an internal client note',
+      metadata: {
+        notePreview: buildNotePreview(existing.content),
+      },
     });
 
     return {

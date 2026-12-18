@@ -2,6 +2,7 @@
 import prisma from '../lib/prisma.js';
 import { createHttpError } from '../utils/parseId.js';
 import { ROLES } from '../config/permissions.js';
+import { recordActivity, recordActivityBatch } from './activity.service.js';
 
 const findClientOrThrow = async (agencyId, clientId) => {
   const client = await prisma.clients.findFirst({
@@ -144,80 +145,199 @@ const getClientById = async (agencyId, clientId, actor = null) => {
   return findActiveClientOrThrow(agencyId, clientId, actor);
 };
 
-const createClient = async (agencyId, clientData) => {
-  const agency = await prisma.agencies.findUnique({
-    where: {
-      id: agencyId,
-    },
-  });
+const createClient = async (agencyId, clientData, actor = null) => {
+  return prisma.$transaction(async (tx) => {
+    const agency = await tx.agencies.findUnique({
+      where: {
+        id: agencyId,
+      },
+    });
 
-  if (!agency) {
-    throw createHttpError(404, 'Agency not found');
-  }
+    if (!agency) {
+      throw createHttpError(404, 'Agency not found');
+    }
 
-  return prisma.clients.create({
-    data: {
-      agency_id: agencyId,
-      name: clientData.name,
-      email: clientData.email || null,
-      phone: clientData.phone || null,
-      status: clientData.status,
-    },
-  });
-};
+    const created = await tx.clients.create({
+      data: {
+        agency_id: agencyId,
+        name: clientData.name,
+        email: clientData.email || null,
+        phone: clientData.phone || null,
+        status: clientData.status,
+      },
+    });
 
-const updateClient = async (agencyId, clientId, clientData) => {
-  const existing = await findClientOrThrow(agencyId, clientId);
+    await recordActivity(tx, {
+      agencyId,
+      clientId: created.id,
+      actor,
+      action: 'CLIENT_CREATED',
+      category: 'client',
+      entityType: 'client',
+      entityId: created.id,
+      description: `Created client "${created.name}"`,
+      metadata: {
+        status: created.status,
+      },
+    });
 
-  if (existing.archived_at) {
-    throw createHttpError(400, 'Cannot edit an archived client');
-  }
-
-  const data = {
-    updated_at: new Date(),
-  };
-
-  if (clientData.name !== undefined) data.name = clientData.name;
-  if (clientData.email !== undefined) data.email = clientData.email || null;
-  if (clientData.phone !== undefined) data.phone = clientData.phone || null;
-  if (clientData.status !== undefined) data.status = clientData.status;
-
-  return prisma.clients.update({
-    where: { id_agency_id: { id: clientId, agency_id: agencyId } },
-    data,
+    return created;
   });
 };
 
-const archiveClient = async (agencyId, clientId) => {
-  const existing = await findClientOrThrow(agencyId, clientId);
+const updateClient = async (agencyId, clientId, clientData, actor = null) => {
+  return prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT id FROM clients WHERE id = ${clientId} AND agency_id = ${agencyId} FOR UPDATE`;
 
-  if (existing.archived_at) {
-    throw createHttpError(400, 'Client is already archived');
-  }
+    const existing = await tx.clients.findFirst({
+      where: {
+        id: clientId,
+        agency_id: agencyId,
+      },
+    });
 
-  const now = new Date();
-  return prisma.clients.update({
-    where: { id_agency_id: { id: clientId, agency_id: agencyId } },
-    data: {
-      archived_at: now,
-      updated_at: now,
-    },
-  });
-};
+    if (!existing) {
+      throw createHttpError(404, 'Client not found');
+    }
 
-const restoreClient = async (agencyId, clientId) => {
-  const existing = await findClientOrThrow(agencyId, clientId);
+    if (existing.archived_at) {
+      throw createHttpError(400, 'Cannot edit an archived client');
+    }
 
-  if (!existing.archived_at) {
-    throw createHttpError(400, 'Client is not archived');
-  }
-
-  return prisma.clients.update({
-    where: { id_agency_id: { id: clientId, agency_id: agencyId } },
-    data: {
-      archived_at: null,
+    const data = {
       updated_at: new Date(),
-    },
+    };
+
+    if (clientData.name !== undefined) data.name = clientData.name;
+    if (clientData.email !== undefined) data.email = clientData.email || null;
+    if (clientData.phone !== undefined) data.phone = clientData.phone || null;
+    if (clientData.status !== undefined) data.status = clientData.status;
+
+    const updated = await tx.clients.update({
+      where: { id_agency_id: { id: clientId, agency_id: agencyId } },
+      data,
+    });
+
+    const activityEntries = [];
+
+    if (clientData.status !== undefined && clientData.status !== existing.status) {
+      activityEntries.push({
+        clientId,
+        action: 'CLIENT_STATUS_CHANGED',
+        category: 'client',
+        entityType: 'client',
+        entityId: clientId,
+        description: `Changed client status from ${existing.status} to ${updated.status}`,
+        metadata: {
+          previousStatus: existing.status,
+          newStatus: updated.status,
+        },
+      });
+    }
+
+    const changedFields = [];
+    if (clientData.name !== undefined && clientData.name !== existing.name) {
+      changedFields.push('name');
+    }
+    if (clientData.email !== undefined && (clientData.email || null) !== existing.email) {
+      changedFields.push('email');
+    }
+    if (clientData.phone !== undefined && (clientData.phone || null) !== existing.phone) {
+      changedFields.push('phone');
+    }
+
+    if (changedFields.length > 0) {
+      activityEntries.push({
+        clientId,
+        action: 'CLIENT_UPDATED',
+        category: 'client',
+        entityType: 'client',
+        entityId: clientId,
+        description: `Updated client details (${changedFields.join(', ')})`,
+        metadata: {
+          changedFields,
+        },
+      });
+    }
+
+    await recordActivityBatch(tx, agencyId, actor, activityEntries);
+
+    return updated;
+  });
+};
+
+const archiveClient = async (agencyId, clientId, actor = null) => {
+  return prisma.$transaction(async (tx) => {
+    const existing = await tx.clients.findFirst({
+      where: { id: clientId, agency_id: agencyId },
+    });
+
+    if (!existing) {
+      throw createHttpError(404, 'Client not found');
+    }
+
+    if (existing.archived_at) {
+      throw createHttpError(400, 'Client is already archived');
+    }
+
+    const now = new Date();
+    const updated = await tx.clients.update({
+      where: { id_agency_id: { id: clientId, agency_id: agencyId } },
+      data: {
+        archived_at: now,
+        updated_at: now,
+      },
+    });
+
+    await recordActivity(tx, {
+      agencyId,
+      clientId,
+      actor,
+      action: 'CLIENT_ARCHIVED',
+      category: 'client',
+      entityType: 'client',
+      entityId: clientId,
+      description: `Archived client "${existing.name}"`,
+    });
+
+    return updated;
+  });
+};
+
+const restoreClient = async (agencyId, clientId, actor = null) => {
+  return prisma.$transaction(async (tx) => {
+    const existing = await tx.clients.findFirst({
+      where: { id: clientId, agency_id: agencyId },
+    });
+
+    if (!existing) {
+      throw createHttpError(404, 'Client not found');
+    }
+
+    if (!existing.archived_at) {
+      throw createHttpError(400, 'Client is not archived');
+    }
+
+    const updated = await tx.clients.update({
+      where: { id_agency_id: { id: clientId, agency_id: agencyId } },
+      data: {
+        archived_at: null,
+        updated_at: new Date(),
+      },
+    });
+
+    await recordActivity(tx, {
+      agencyId,
+      clientId,
+      actor,
+      action: 'CLIENT_RESTORED',
+      category: 'client',
+      entityType: 'client',
+      entityId: clientId,
+      description: `Restored client "${existing.name}"`,
+    });
+
+    return updated;
   });
 };
 

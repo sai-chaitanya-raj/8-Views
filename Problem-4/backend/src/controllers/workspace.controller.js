@@ -1,4 +1,5 @@
 import * as noteService from '../services/note.service.js';
+import * as activityService from '../services/activity.service.js';
 import { parseId } from '../utils/parseId.js';
 
 const serializeNote = (note) => ({
@@ -131,10 +132,50 @@ const deleteClientNote = async (req, res, next) => {
   }
 };
 
+const serializeActivity = (item) => ({
+  id: item.id.toString(),
+  agency_id: item.agency_id.toString(),
+  client_id: item.client_id.toString(),
+  actor_id: item.actor_id ? item.actor_id.toString() : null,
+  actor_name: item.users?.name || item.actor_name || 'System',
+  actor_role: item.users?.role || null,
+  action: item.action,
+  category: item.category,
+  entity_type: item.entity_type,
+  entity_id: item.entity_id ? item.entity_id.toString() : null,
+  description: item.description,
+  metadata: item.metadata || null,
+  created_at: item.created_at ? item.created_at.toISOString() : null,
+});
+
+const getClientActivity = async (req, res, next) => {
+  try {
+    const agencyId = req.user.agencyId;
+    const clientId = parseId(req.params.clientId, 'clientId');
+    const result = await activityService.listClientActivity(
+      agencyId,
+      clientId,
+      req.validatedQuery || {},
+      req.user
+    );
+
+    res.status(200).json({
+      success: true,
+      count: result.activities.length,
+      pagination: result.pagination,
+      data: result.activities.map(serializeActivity),
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
 export {
   getClientNotes,
   getClientNoteById,
   createClientNote,
   updateClientNote,
   deleteClientNote,
+  serializeActivity,
+  getClientActivity,
 };
