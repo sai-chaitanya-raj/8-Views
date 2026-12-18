@@ -46,7 +46,7 @@ const parseClientWorkspaceRoute = (pathname) => {
   if (!match) return null;
   return {
     clientId: match[1],
-    section: match[2] || 'tasks',
+    section: match[2] || 'overview',
   };
 };
 
@@ -93,7 +93,7 @@ export default function App() {
   );
 
   const handleOpenClient = useCallback(
-    (client, section = 'tasks') => {
+    (client, section = 'overview') => {
       setSelectedClient(client);
       setClientLookupError('');
       navigate(`/clients/${client.id}/${section}`, '', {
@@ -469,7 +469,11 @@ export default function App() {
     }
 
     if (routePath === '/overdue') {
-      return <OverdueDashboard onSelectClient={handleOpenClient} />;
+      return (
+        <OverdueDashboard
+          onSelectClient={(client) => handleOpenClient(client, 'tasks')}
+        />
+      );
     }
 
     return <ClientsPage user={user} onSelectClient={handleOpenClient} />;

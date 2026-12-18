@@ -55,3 +55,7 @@ export function fetchClientActivity(
     signal,
   });
 }
+
+export function fetchClientOverview(clientId, { signal } = {}) {
+  return apiRequest(`/clients/${clientId}/overview`, { signal });
+}

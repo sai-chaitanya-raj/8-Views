@@ -496,6 +496,25 @@ describe('Frontend Authentication, Refresh, RBAC & Verification Flows', () => {
       if (url.endsWith('/auth/me')) {
         return mockJsonResponse(200, { success: true, data: { user: buildUser() } });
       }
+      if (url.endsWith('/clients/1/overview')) {
+        return mockJsonResponse(200, {
+          success: true,
+          data: {
+            client: { id: '1', name: 'Acme', status: 'active' },
+            statistics: {
+              total: 1,
+              completed: 0,
+              pending: 1,
+              inProgress: 0,
+              overdue: 0,
+              completionPercentage: 0,
+            },
+            upcomingDeadlines: [],
+            recentActivity: [],
+            taskScope: 'assigned_to_me',
+          },
+        });
+      }
       if (url.endsWith('/clients/1/tasks')) {
         return mockJsonResponse(200, {
           success: true,
@@ -535,6 +554,13 @@ describe('Frontend Authentication, Refresh, RBAC & Verification Flows', () => {
     expect(screen.queryByRole('button', { name: '+ Add Client' })).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByText('Acme'));
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Overview' })).toHaveAttribute(
+        'aria-current',
+        'page'
+      );
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Tasks' }));
     await waitFor(() => {
       expect(screen.getByText('Assigned Task')).toBeInTheDocument();
     });

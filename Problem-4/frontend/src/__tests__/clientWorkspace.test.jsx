@@ -2,6 +2,7 @@ import { describe, test, expect, vi, beforeEach } from 'vitest';
 import { render, screen, waitFor, fireEvent } from '@testing-library/react';
 import ClientNotesTab from '../components/ClientNotesTab';
 import ClientActivityTab from '../components/ClientActivityTab';
+import ClientOverviewTab from '../components/ClientOverviewTab';
 import App from '../App';
 import { setAccessToken } from '../api/apiClient';
 
@@ -401,5 +402,95 @@ describe('Client Notes UI, Permissions, Sorting, Concurrency & Deep Links', () =
       ).toBeInTheDocument();
     });
     expect(screen.getByText('"Weekly Friday report"')).toBeInTheDocument();
+  });
+
+  test('renders Client Overview KPIs, completion progress, upcoming deadlines, recent activity, client info, and retry state', async () => {
+    let failFirst = true;
+    globalThis.fetch = vi.fn(() => {
+      if (failFirst) {
+        failFirst = false;
+        return mockJsonResponse(500, {
+          success: false,
+          message: 'Overview temporarily unavailable',
+        });
+      }
+      return mockJsonResponse(200, {
+        success: true,
+        data: {
+          client: {
+            id: '7',
+            agency_id: '10',
+            name: 'Horizon Tech Corp',
+            email: 'ops@horizontech.local',
+            phone: '9876543210',
+            status: 'active',
+            created_at: '2026-12-01T10:00:00.000Z',
+          },
+          statistics: {
+            total: 8,
+            completed: 3,
+            pending: 2,
+            inProgress: 3,
+            overdue: 1,
+            completionPercentage: 37.5,
+          },
+          upcomingDeadlines: [
+            {
+              id: '201',
+              title: 'Launch Marketing Microsite',
+              due_date: '2026-12-25',
+              priority: 'high',
+              status: 'in_progress',
+              assignee: { id: '4', name: 'Elena Emp' },
+            },
+          ],
+          recentActivity: [
+            {
+              id: '90',
+              category: 'task',
+              action: 'TASK_CREATED',
+              actor_name: 'Alice Admin',
+              description: 'Created task "Launch Marketing Microsite"',
+              created_at: '2026-12-17T10:00:00.000Z',
+            },
+          ],
+          taskScope: 'all_client_tasks',
+        },
+      });
+    });
+
+    const onNavigateSection = vi.fn();
+    render(
+      <ClientOverviewTab
+        client={{ id: '7', name: 'Horizon Tech Corp', status: 'active' }}
+        onNavigateSection={onNavigateSection}
+      />
+    );
+
+    await waitFor(() => {
+      expect(
+        screen.getByText('Overview temporarily unavailable')
+      ).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    await waitFor(() => {
+      expect(screen.getByText('37.5%')).toBeInTheDocument();
+    });
+
+    expect(
+      screen.getByRole('progressbar', { name: 'Client task completion' })
+    ).toHaveAttribute('aria-valuenow', '37.5');
+    expect(screen.getByText('Launch Marketing Microsite')).toBeInTheDocument();
+    expect(screen.getByText('ops@horizontech.local')).toBeInTheDocument();
+    expect(screen.getByText('9876543210')).toBeInTheDocument();
+    expect(
+      screen.getByText('Created task "Launch Marketing Microsite"')
+    ).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /Open Tasks/i }));
+    expect(onNavigateSection).toHaveBeenCalledWith('tasks');
+    fireEvent.click(screen.getByRole('button', { name: /View Full Timeline/i }));
+    expect(onNavigateSection).toHaveBeenCalledWith('activity');
   });
 });

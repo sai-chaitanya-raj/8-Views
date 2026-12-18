@@ -1,9 +1,11 @@
 import { useState, useCallback } from 'react';
+import ClientOverviewTab from './ClientOverviewTab';
 import ClientTasksView from './ClientTasksView';
 import ClientNotesTab from './ClientNotesTab';
 import ClientActivityTab from './ClientActivityTab';
 
 const WORKSPACE_SECTIONS = [
+  { key: 'overview', label: 'Overview' },
   { key: 'tasks', label: 'Tasks' },
   { key: 'notes', label: 'Notes' },
   { key: 'activity', label: 'Activity' },
@@ -12,7 +14,7 @@ const WORKSPACE_SECTIONS = [
 export default function ClientWorkspacePage({
   client,
   user,
-  activeSection = 'tasks',
+  activeSection = 'overview',
   onSelectSection,
   onBack,
 }) {
@@ -22,7 +24,7 @@ export default function ClientWorkspacePage({
     (s) => s.key === activeSection
   )
     ? activeSection
-    : 'tasks';
+    : 'overview';
 
   const handleTabClick = useCallback(
     (nextSection) => {
@@ -84,7 +86,12 @@ export default function ClientWorkspacePage({
         ))}
       </nav>
 
-      {normalizedSection === 'notes' ? (
+      {normalizedSection === 'overview' ? (
+        <ClientOverviewTab
+          client={client}
+          onNavigateSection={handleTabClick}
+        />
+      ) : normalizedSection === 'notes' ? (
         <ClientNotesTab
           clientId={client.id}
           user={user}
