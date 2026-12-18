@@ -419,6 +419,15 @@ describe('Client Workspace: Activity Timeline Recording, Transactions & Filterin
       });
     const t2Id = t2.body.data.id;
 
+    const tUnassigned = await request(app)
+      .post(`/api/v1/clients/${clientAId}/tasks`)
+      .set('Authorization', `Bearer ${managerA.token}`)
+      .send({
+        title: 'Unassigned Timeline Task',
+        priority: 'medium',
+      });
+    expect(tUnassigned.status).toBe(201);
+
     await request(app)
       .patch(`/api/v1/tasks/${t1Id}`)
       .set('Authorization', `Bearer ${managerA.token}`)
@@ -467,8 +476,14 @@ describe('Client Workspace: Activity Timeline Recording, Transactions & Filterin
     expect(actions).toContain('CLIENT_CREATED');
     expect(actions).toContain('CLIENT_STATUS_CHANGED');
     expect(actions).toContain('CLIENT_UPDATED');
-    expect(actions).toContain('TASK_CREATED');
+    expect(actions).not.toContain('TASK_CREATED');
     expect(actions).toContain('TASK_ASSIGNED');
+    const assignedDescriptions = allFeed.body.data
+      .filter((a) => a.action === 'TASK_ASSIGNED')
+      .map((a) => a.description);
+    expect(assignedDescriptions).toContain(
+      'Assigned task "Unassigned Timeline Task" (Unassigned)'
+    );
     expect(actions).toContain('TASK_PRIORITY_CHANGED');
     expect(actions).toContain('TASK_DUE_DATE_CHANGED');
     expect(actions).toContain('TASK_STATUS_CHANGED');

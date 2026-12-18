@@ -449,9 +449,9 @@ describe('Client Notes UI, Permissions, Sorting, Concurrency & Deep Links', () =
             {
               id: '90',
               category: 'task',
-              action: 'TASK_CREATED',
+              action: 'TASK_ASSIGNED',
               actor_name: 'Alice Admin',
-              description: 'Created task "Launch Marketing Microsite"',
+              description: 'Assigned task "Launch Marketing Microsite" to Elena Emp',
               created_at: '2026-12-17T10:00:00.000Z',
             },
           ],
@@ -486,7 +486,7 @@ describe('Client Notes UI, Permissions, Sorting, Concurrency & Deep Links', () =
     expect(screen.getByText('ops@horizontech.local')).toBeInTheDocument();
     expect(screen.getByText('9876543210')).toBeInTheDocument();
     expect(
-      screen.getByText('Created task "Launch Marketing Microsite"')
+      screen.getByText('Assigned task "Launch Marketing Microsite" to Elena Emp')
     ).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: /Open Tasks/i }));

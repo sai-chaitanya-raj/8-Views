@@ -225,46 +225,42 @@ const createTask = async (
       ? assigneeNameMap.get(created.assigned_to.toString()) || 'Team Member'
       : null;
 
-    const activityEntries = [
-      {
-        clientId,
-        action: 'TASK_CREATED',
-        category: 'task',
-        entityType: 'task',
-        entityId: created.id,
-        description: `Created task "${created.title}"`,
-        metadata: {
-          taskTitle: created.title,
-          status: created.status,
-          priority: created.priority,
-          dueDate: formatIsoDateOnly(created.due_date),
-          assigneeId: created.assigned_to
-            ? created.assigned_to.toString()
-            : null,
-          assigneeName,
-        },
-      },
-    ];
+    const activityEntry = created.assigned_to
+      ? {
+          clientId,
+          action: 'TASK_ASSIGNED',
+          category: 'task',
+          entityType: 'task',
+          entityId: created.id,
+          description: `Assigned task "${created.title}" to ${assigneeName}`,
+          metadata: {
+            taskTitle: created.title,
+            status: created.status,
+            priority: created.priority,
+            dueDate: formatIsoDateOnly(created.due_date),
+            previousAssignee: null,
+            newAssignee: assigneeName,
+            previousAssigneeId: null,
+            assigneeId: created.assigned_to.toString(),
+          },
+        }
+      : {
+          clientId,
+          action: 'TASK_ASSIGNED',
+          category: 'task',
+          entityType: 'task',
+          entityId: created.id,
+          description: `Assigned task "${created.title}" (Unassigned)`,
+          metadata: {
+            taskTitle: created.title,
+            status: created.status,
+            priority: created.priority,
+            dueDate: formatIsoDateOnly(created.due_date),
+            assigneeId: null,
+          },
+        };
 
-    if (created.assigned_to) {
-      activityEntries.push({
-        clientId,
-        action: 'TASK_ASSIGNED',
-        category: 'task',
-        entityType: 'task',
-        entityId: created.id,
-        description: `Assigned task "${created.title}" to ${assigneeName}`,
-        metadata: {
-          taskTitle: created.title,
-          previousAssignee: null,
-          newAssignee: assigneeName,
-          previousAssigneeId: null,
-          assigneeId: created.assigned_to.toString(),
-        },
-      });
-    }
-
-    await recordActivityBatch(tx, agencyId, effectiveActor, activityEntries);
+    await recordActivityBatch(tx, agencyId, effectiveActor, [activityEntry]);
 
     return { ...created, dependencies: [] };
   });
