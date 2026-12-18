@@ -2207,6 +2207,68 @@ button:disabled {
   gap: 0.4rem;
 }
 
+.graph-filters-subrow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem;
+  margin-top: 0.65rem;
+}
+
+.graph-job-filter {
+  max-width: 210px;
+}
+
+.graph-legend-line {
+  display: inline-block;
+  width: 18px;
+  height: 0;
+  border-top-width: 2px;
+  border-top-style: solid;
+}
+
+.graph-legend-line-dashed {
+  border-top-style: dashed;
+}
+
+.graph-legend-line-dotted {
+  border-top-style: dotted;
+}
+
+.graph-detail-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.graph-detail-sections,
+.graph-detail-group {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+
+.graph-inline-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+
+.graph-link-pill {
+  padding: 0.22rem 0.55rem;
+  border: 1px solid #cbd5e1;
+  border-radius: 999px;
+  background: #f8fafc;
+  color: #1e293b;
+  font-size: 0.78rem;
+  cursor: pointer;
+}
+
+.graph-link-pill:hover {
+  border-color: #2563eb;
+  background: #eff6ff;
+}
+
 .graph-filter-chip {
   padding: 0.35rem 0.7rem;
   border: 1px solid #cbd5e1;
