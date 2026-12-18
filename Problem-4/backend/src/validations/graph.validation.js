@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { MAX_PG_BIGINT, createHttpError, isPositiveBigIntString } from '../utils/parseId.js';
+import { ROLE_LIST } from '../config/permissions.js';
 
 const GRAPH_ENTITY_TYPES = Object.freeze([
   'agency',
@@ -17,6 +18,21 @@ const GRAPH_OVERVIEW_ENTITY_TYPES = Object.freeze([
   'client',
 ]);
 
+const ORG_GRAPH_ENTITY_TYPES = Object.freeze([
+  'agency',
+  'department',
+  'team',
+  'employee',
+]);
+
+const ORG_GRAPH_RELATIONSHIP_TYPES = Object.freeze([
+  'contains_department',
+  'contains_team',
+  'belongs_to_team',
+  'reports_to',
+  'manages_team',
+]);
+
 const GRAPH_RELATIONSHIP_TYPES = Object.freeze([
   'AGENCY_HAS_DEPARTMENT',
   'DEPARTMENT_HAS_TEAM',
@@ -30,6 +46,7 @@ const GRAPH_RELATIONSHIP_TYPES = Object.freeze([
   'TASK_ASSIGNED_USER',
   'TASK_DEPENDS_ON',
   'REPORTS_TO',
+  ...ORG_GRAPH_RELATIONSHIP_TYPES,
 ]);
 
 const NODE_ID_REGEX = /^(agency|department|team|employee|client|task):([1-9]\d{0,18})$/;
@@ -126,13 +143,56 @@ const graphNeighborsQuerySchema = z.object({
   limit: z.coerce.number().int().min(1).max(50).default(20),
 });
 
+const orgGraphOverviewQuerySchema = z.object({
+  search: z.string().trim().max(100).optional(),
+  entity_types: parseCsvEnumList(ORG_GRAPH_ENTITY_TYPES, 'entity_types'),
+  department_id: optionalPositiveIdQuery('department_id'),
+  team_id: optionalPositiveIdQuery('team_id'),
+  job_title: z.string().trim().max(100).optional(),
+  role: z
+    .string()
+    .trim()
+    .optional()
+    .transform((val, ctx) => {
+      if (!val) return undefined;
+      if (!ROLE_LIST.includes(val)) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: `Invalid role value: ${val}`,
+        });
+        return z.NEVER;
+      }
+      return val;
+    }),
+  status: z.enum(['ACTIVE', 'INACTIVE', 'ALL']).default('ACTIVE'),
+  include_teams: z
+    .enum(['true', 'false'])
+    .optional()
+    .transform((val) => (val === undefined ? true : val === 'true')),
+  max_nodes: z.coerce.number().int().min(1).max(100).optional(),
+  max_edges: z.coerce.number().int().min(1).max(200).optional(),
+  page: z.coerce.number().int().min(1).default(1),
+  limit: z.coerce.number().int().min(1).max(50).default(20),
+});
+
+const orgExpandQuerySchema = z.object({
+  status: z.enum(['ACTIVE', 'INACTIVE', 'ALL']).default('ACTIVE'),
+  max_nodes: z.coerce.number().int().min(1).max(100).optional(),
+  max_edges: z.coerce.number().int().min(1).max(200).optional(),
+  limit: z.coerce.number().int().min(1).max(50).default(25),
+});
+
 export {
   GRAPH_ENTITY_TYPES,
   GRAPH_OVERVIEW_ENTITY_TYPES,
+  ORG_GRAPH_ENTITY_TYPES,
+  ORG_GRAPH_RELATIONSHIP_TYPES,
   GRAPH_RELATIONSHIP_TYPES,
   getGraphLimits,
   parseGraphNodeId,
   formatGraphNodeId,
   graphOverviewQuerySchema,
   graphNeighborsQuerySchema,
+  orgGraphOverviewQuerySchema,
+  orgExpandQuerySchema,
 };
