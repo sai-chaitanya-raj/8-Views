@@ -17,6 +17,7 @@
     "@fullcalendar/interaction": "^6.1.22",
     "@fullcalendar/list": "^6.1.22",
     "@fullcalendar/react": "^6.1.22",
+    "cytoscape": "^3.35.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   },

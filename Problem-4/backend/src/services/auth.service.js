@@ -29,22 +29,32 @@ import { logSecurityEvent } from '../utils/securityLogger.js';
 
 const BCRYPT_ROUNDS = 12;
 
-const sanitizeUser = (user, agency, membership) => ({
-  id: user.id.toString(),
-  agency_id: user.agency_id.toString(),
-  name: user.name,
-  email: user.email,
-  role: membership?.role || user.role,
-  membership_status: membership?.status || 'ACTIVE',
-  email_verified: Boolean(user.email_verified),
-  created_at: user.created_at,
-  ...(agency && {
-    agency: {
-      id: agency.id.toString(),
-      name: agency.name,
-    },
-  }),
-});
+const sanitizeUser = (user, agency, membership) => {
+  if (!membership) {
+    throw createHttpError(403, 'Agency membership is suspended or inactive');
+  }
+
+  return {
+    id: user.id.toString(),
+    agency_id: user.agency_id.toString(),
+    name: user.name,
+    email: user.email,
+    role: membership.role,
+    membership_status: membership.status,
+    job_title: membership.job_title ?? null,
+    reports_to_membership_id: membership.reports_to_membership_id
+      ? membership.reports_to_membership_id.toString()
+      : null,
+    email_verified: Boolean(user.email_verified),
+    created_at: user.created_at,
+    ...(agency && {
+      agency: {
+        id: agency.id.toString(),
+        name: agency.name,
+      },
+    }),
+  };
+};
 
 const createSessionAndAccessToken = async (
   tx,
@@ -159,7 +169,6 @@ const registerAgencyAndAdmin = async ({
         name,
         email,
         password_hash,
-        role: 'ADMIN',
         email_verified: false,
       },
     });
@@ -241,11 +250,9 @@ const login = async ({ email, password, agencyId, context = {} }) => {
   }
 
   const user = matches[0];
-  const membership = user.agency_memberships.find(
-    (m) => m.agency_id === user.agency_id
-  );
+  const membership = user.agency_memberships;
 
-  if (!membership || membership.status !== 'ACTIVE') {
+  if (!membership || membership.agency_id !== user.agency_id || membership.status !== 'ACTIVE') {
     await logSecurityEvent({
       eventType: 'LOGIN_BLOCKED_INACTIVE_MEMBERSHIP',
       agencyId: user.agency_id,
@@ -342,14 +349,17 @@ const refreshSession = async ({ rawRefreshToken, context = {} }) => {
       where: { id: session.user_id, agency_id: session.agency_id },
       include: {
         agencies: true,
-        agency_memberships: {
-          where: { agency_id: session.agency_id },
-        },
+        agency_memberships: true,
       },
     });
 
-    const membership = user?.agency_memberships?.[0];
-    if (!user || !membership || membership.status !== 'ACTIVE') {
+    const membership = user?.agency_memberships;
+    if (
+      !user ||
+      !membership ||
+      membership.agency_id !== session.agency_id ||
+      membership.status !== 'ACTIVE'
+    ) {
       await tx.sessions.updateMany({
         where: { family_id: session.family_id, revoked_at: null },
         data: { revoked_at: now, revoke_reason: 'MEMBERSHIP_INACTIVE' },
@@ -498,9 +508,7 @@ const getProfile = async (userId, agencyId) => {
     },
     include: {
       agencies: true,
-      agency_memberships: {
-        where: { agency_id: agencyId },
-      },
+      agency_memberships: true,
     },
   });
 
@@ -508,22 +516,29 @@ const getProfile = async (userId, agencyId) => {
     throw createHttpError(404, 'User not found');
   }
 
-  return sanitizeUser(user, user.agencies, user.agency_memberships?.[0]);
+  const membership = user.agency_memberships;
+  if (
+    !membership ||
+    membership.agency_id !== agencyId ||
+    membership.status !== 'ACTIVE'
+  ) {
+    throw createHttpError(403, 'Agency membership is suspended or inactive');
+  }
+
+  return sanitizeUser(user, user.agencies, membership);
 };
 
 const getAgencyUsers = async (agencyId) => {
-  const users = await prisma.users.findMany({
+  const memberships = await prisma.agency_memberships.findMany({
     where: { agency_id: agencyId },
     include: {
-      agency_memberships: {
-        where: { agency_id: agencyId },
-      },
+      users: true,
     },
-    orderBy: { name: 'asc' },
+    orderBy: [{ users: { name: 'asc' } }, { id: 'asc' }],
   });
 
-  return users.map((user) =>
-    sanitizeUser(user, null, user.agency_memberships?.[0])
+  return memberships.map((membership) =>
+    sanitizeUser(membership.users, null, membership)
   );
 };
 
@@ -554,7 +569,6 @@ const createAgencyUser = async (
         name,
         email,
         password_hash,
-        role,
         email_verified: false,
       },
     });
@@ -611,6 +625,10 @@ const updateMemberRole = async ({
   role,
   context = {},
 }) => {
+  if (targetUserId === actorUserId) {
+    throw createHttpError(403, 'You cannot change your own role');
+  }
+
   const updated = await prisma.$transaction(async (tx) => {
     await tx.$queryRaw`SELECT id FROM agencies WHERE id = ${agencyId} FOR UPDATE`;
 
@@ -637,17 +655,28 @@ const updateMemberRole = async ({
       );
     }
 
+    if (role !== 'ADMIN' && role !== 'MANAGER') {
+      const directReportsCount = await tx.agency_memberships.count({
+        where: {
+          agency_id: agencyId,
+          reports_to_membership_id: membership.id,
+          status: 'ACTIVE',
+        },
+      });
+      if (directReportsCount > 0) {
+        throw createHttpError(
+          400,
+          'Cannot demote a manager who still has active direct reports. Reassign their direct reports first.'
+        );
+      }
+    }
+
     const updatedMembership = await tx.agency_memberships.update({
       where: { id: membership.id },
       data: { role, updated_at: new Date() },
     });
 
-    const updatedUser = await tx.users.update({
-      where: { id_agency_id: { id: targetUserId, agency_id: agencyId } },
-      data: { role, updated_at: new Date() },
-    });
-
-    return { updatedUser, updatedMembership };
+    return { user: membership.users, updatedMembership };
   });
 
   await logSecurityEvent({
@@ -658,7 +687,7 @@ const updateMemberRole = async ({
     metadata: { targetUserId: targetUserId.toString(), role },
   });
 
-  return sanitizeUser(updated.updatedUser, null, updated.updatedMembership);
+  return sanitizeUser(updated.user, null, updated.updatedMembership);
 };
 
 const updateMemberStatus = async ({
@@ -697,6 +726,22 @@ const updateMemberStatus = async ({
         targetUserId,
         'Cannot suspend the last active agency admin'
       );
+    }
+
+    if (status === 'SUSPENDED') {
+      const activeDirectReportsCount = await tx.agency_memberships.count({
+        where: {
+          agency_id: agencyId,
+          reports_to_membership_id: membership.id,
+          status: 'ACTIVE',
+        },
+      });
+      if (activeDirectReportsCount > 0) {
+        throw createHttpError(
+          400,
+          'Cannot suspend a manager who still has active direct reports. Reassign their direct reports first.'
+        );
+      }
     }
 
     const updatedMembership = await tx.agency_memberships.update({
@@ -750,10 +795,11 @@ const requestPasswordReset = async ({ email, agencyId, context = {} }) => {
     },
   });
 
-  const activeUsers = users.filter((u) =>
-    u.agency_memberships.some(
-      (m) => m.agency_id === u.agency_id && m.status === 'ACTIVE'
-    )
+  const activeUsers = users.filter(
+    (u) =>
+      u.agency_memberships &&
+      u.agency_memberships.agency_id === u.agency_id &&
+      u.agency_memberships.status === 'ACTIVE'
   );
 
   if (activeUsers.length === 0) {
@@ -971,9 +1017,7 @@ const verifyEmail = async ({ token, context = {} }) => {
       where: { id: record.user_id, agency_id: record.agency_id },
       include: {
         agencies: true,
-        agency_memberships: {
-          where: { agency_id: record.agency_id },
-        },
+        agency_memberships: true,
       },
     });
 
@@ -1007,9 +1051,7 @@ const verifyEmail = async ({ token, context = {} }) => {
       },
       include: {
         agencies: true,
-        agency_memberships: {
-          where: { agency_id: user.agency_id },
-        },
+        agency_memberships: true,
       },
     });
 
@@ -1040,7 +1082,7 @@ const verifyEmail = async ({ token, context = {} }) => {
       user: sanitizeUser(
         outcome.user,
         outcome.user.agencies,
-        outcome.user.agency_memberships?.[0]
+        outcome.user.agency_memberships
       ),
     };
   }
@@ -1058,7 +1100,7 @@ const verifyEmail = async ({ token, context = {} }) => {
     user: sanitizeUser(
       outcome.user,
       outcome.user.agencies,
-      outcome.user.agency_memberships?.[0]
+      outcome.user.agency_memberships
     ),
   };
 };
@@ -1114,9 +1156,9 @@ const resendVerification = async ({
   const targets = users.filter(
     (u) =>
       !u.email_verified &&
-      u.agency_memberships.some(
-        (m) => m.agency_id === u.agency_id && m.status === 'ACTIVE'
-      )
+      u.agency_memberships &&
+      u.agency_memberships.agency_id === u.agency_id &&
+      u.agency_memberships.status === 'ACTIVE'
   );
 
   for (const user of targets) {

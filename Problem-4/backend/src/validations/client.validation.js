@@ -1,5 +1,9 @@
 import { z } from 'zod';
-import { optionalEmailSchema, optionalPhoneSchema } from './common.js';
+import {
+  optionalEmailSchema,
+  optionalPhoneSchema,
+  positiveBigIntStringSchema,
+} from './common.js';
 
 const createClientSchema = z.object({
   name: z
@@ -45,6 +49,13 @@ const listClientsQuerySchema = z.object({
     .enum(['active', 'paused'], {
       message: 'Invalid status filter: must be active or paused',
     })
+    .optional(),
+
+  owner_user_id: positiveBigIntStringSchema('owner_user_id').optional(),
+
+  unassigned: z
+    .enum(['true', 'false'])
+    .transform((val) => val === 'true')
     .optional(),
 
   page: z

@@ -27,6 +27,7 @@ export default function ClientsPage({ onSelectClient, user }) {
   const [searchInput, setSearchInput] = useState('');
   const [appliedSearch, setAppliedSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
+  const [ownershipFilter, setOwnershipFilter] = useState('');
   const [page, setPage] = useState(1);
   const [pagination, setPagination] = useState({
     total: 0,
@@ -58,6 +59,8 @@ export default function ClientsPage({ onSelectClient, user }) {
       const response = await fetcher({
         search: appliedSearch,
         status: statusFilter,
+        owner_user_id: ownershipFilter === 'mine' && user?.id ? user.id : '',
+        unassigned: ownershipFilter === 'unassigned',
         page,
         limit: PAGE_SIZE,
       });
@@ -71,7 +74,7 @@ export default function ClientsPage({ onSelectClient, user }) {
     } finally {
       setLoading(false);
     }
-  }, [appliedSearch, statusFilter, page, effectiveViewMode]);
+  }, [appliedSearch, statusFilter, ownershipFilter, user?.id, page, effectiveViewMode]);
 
   useEffect(() => {
     loadClients();
@@ -153,7 +156,7 @@ export default function ClientsPage({ onSelectClient, user }) {
             {effectiveViewMode === 'archived'
               ? 'Restore archived clients when work resumes.'
               : isEmployee
-                ? 'Showing clients with tasks assigned to you.'
+                ? 'Showing clients you own, belong to, or have tasks for.'
                 : 'Click a client to view and manage their tasks.'}
           </p>
         </div>
@@ -186,6 +189,21 @@ export default function ClientsPage({ onSelectClient, user }) {
           <option value="active">Active</option>
           <option value="paused">Paused</option>
         </select>
+        {effectiveViewMode === 'active' && (
+          <select
+            className="status-select"
+            value={ownershipFilter}
+            onChange={(e) => {
+              setOwnershipFilter(e.target.value);
+              setPage(1);
+            }}
+            aria-label="Filter by ownership"
+          >
+            <option value="">All Accessible</option>
+            <option value="mine">Owned by Me</option>
+            {canWrite && <option value="unassigned">Unassigned Owner</option>}
+          </select>
+        )}
         {canViewArchived && (
           <select
             className="status-select"
@@ -217,7 +235,7 @@ export default function ClientsPage({ onSelectClient, user }) {
         </div>
       ) : clients.length === 0 ? (
         <div className="state-box">
-          {appliedSearch || statusFilter ? (
+          {appliedSearch || statusFilter || ownershipFilter ? (
             <>
               <p>No clients match your search or filter.</p>
               <button
@@ -227,6 +245,7 @@ export default function ClientsPage({ onSelectClient, user }) {
                   setSearchInput('');
                   setAppliedSearch('');
                   setStatusFilter('');
+                  setOwnershipFilter('');
                 }}
               >
                 Clear filters
@@ -236,7 +255,7 @@ export default function ClientsPage({ onSelectClient, user }) {
             <>
               <p>
                 {isEmployee
-                  ? 'No clients have tasks assigned to you yet.'
+                  ? 'No accessible clients assigned to you yet.'
                   : 'No clients yet.'}
                 {canWrite ? ' Add your first client to get started.' : ''}
               </p>
@@ -256,6 +275,11 @@ export default function ClientsPage({ onSelectClient, user }) {
         <div className="card-list">
           {clients.map((client) => {
             const isArchivedView = effectiveViewMode === 'archived';
+            const canEditThisClient =
+              user?.role !== ROLES.VIEWER &&
+              (canEdit ||
+                client.my_access?.effective_access_level === 'EDIT' ||
+                client.my_access?.effective_access_level === 'MANAGE');
             return (
               <div
                 key={client.id}
@@ -280,6 +304,18 @@ export default function ClientsPage({ onSelectClient, user }) {
                     <span className={`badge badge-${client.status}`}>
                       {client.status}
                     </span>
+                    {!isArchivedView && client.my_access?.is_owner && (
+                      <span className="badge badge-access-manage">Primary Owner</span>
+                    )}
+                    {!isArchivedView &&
+                      isEmployee &&
+                      client.my_access?.effective_access_level && (
+                        <span
+                          className={`badge badge-access-${client.my_access.effective_access_level.toLowerCase()}`}
+                        >
+                          {client.my_access.effective_access_level}
+                        </span>
+                      )}
                     {!isArchivedView &&
                       client.assigned_task_count !== undefined && (
                         <span className="badge badge-todo">
@@ -294,15 +330,23 @@ export default function ClientsPage({ onSelectClient, user }) {
                   <div className="client-meta">
                     {client.email && <span>{client.email}</span>}
                     {client.phone && <span>{client.phone}</span>}
-                    {!client.email && !client.phone && (
+                    {!isArchivedView && client.owner && (
+                      <span>Owner: {client.owner.name}</span>
+                    )}
+                    {!isArchivedView && client.assigned_teams?.length > 0 && (
+                      <span>
+                        Teams: {client.assigned_teams.map((t) => t.name).join(', ')}
+                      </span>
+                    )}
+                    {!client.email && !client.phone && !client.owner && (
                       <span className="muted">No contact details</span>
                     )}
                   </div>
                 </div>
 
-                {!isArchivedView && (canEdit || canArchive) && (
+                {!isArchivedView && (canEditThisClient || canArchive) && (
                   <div className="card-actions">
-                    {canEdit && (
+                    {canEditThisClient && (
                       <button
                         type="button"
                         className="btn-secondary"

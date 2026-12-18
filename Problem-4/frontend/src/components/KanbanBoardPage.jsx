@@ -92,6 +92,12 @@ function KanbanCardContent({
           <span className="kanban-meta-label">Assignee:</span>
           <span>{task.assignee?.name || 'Unassigned'}</span>
         </div>
+        {task.teams?.length > 0 && (
+          <div className="kanban-meta-row">
+            <span className="kanban-meta-label">Teams:</span>
+            <span>{task.teams.map((t) => t.name).join(', ')}</span>
+          </div>
+        )}
         <div className="kanban-meta-row">
           <span className="kanban-meta-label">Due:</span>
           <span className={overdue ? 'overdue-days' : ''}>
@@ -231,6 +237,7 @@ export default function KanbanBoardPage({ user }) {
   const [filterOptions, setFilterOptions] = useState({
     clients: [],
     assignees: [],
+    teams: [],
   });
   const [hasMore, setHasMore] = useState(false);
   const [totalCount, setTotalCount] = useState(0);
@@ -240,6 +247,7 @@ export default function KanbanBoardPage({ user }) {
   const [priorityFilter, setPriorityFilter] = useState('');
   const [assigneeFilter, setAssigneeFilter] = useState('');
   const [clientFilter, setClientFilter] = useState('');
+  const [teamFilter, setTeamFilter] = useState('');
 
   const [loading, setLoading] = useState(true);
   const [boardError, setBoardError] = useState('');
@@ -275,6 +283,7 @@ export default function KanbanBoardPage({ user }) {
           setFilterOptions({
             clients: payload.filterOptions?.clients || [],
             assignees: payload.filterOptions?.assignees || [],
+            teams: payload.filterOptions?.teams || [],
           });
           setHasMore(Boolean(payload.pagination?.hasMore));
           setTotalCount(payload.pagination?.total || 0);
@@ -304,8 +313,9 @@ export default function KanbanBoardPage({ user }) {
       priority: priorityFilter,
       assigned_to: isEmployee ? '' : assigneeFilter,
       client_id: clientFilter,
+      team_id: teamFilter,
     }),
-    [appliedSearch, priorityFilter, assigneeFilter, clientFilter, isEmployee]
+    [appliedSearch, priorityFilter, assigneeFilter, clientFilter, teamFilter, isEmployee]
   );
 
   useEffect(() => {
@@ -324,11 +334,16 @@ export default function KanbanBoardPage({ user }) {
     setPriorityFilter('');
     setAssigneeFilter('');
     setClientFilter('');
+    setTeamFilter('');
     setLoading(true);
   };
 
   const hasActiveFilters = Boolean(
-    searchInput.trim() || priorityFilter || assigneeFilter || clientFilter
+    searchInput.trim() ||
+      priorityFilter ||
+      assigneeFilter ||
+      clientFilter ||
+      teamFilter
   );
 
   const handleMoveTask = useCallback(
@@ -509,6 +524,25 @@ export default function KanbanBoardPage({ user }) {
             </option>
           ))}
         </select>
+
+        {filterOptions.teams?.length > 0 && (
+          <select
+            className="status-select"
+            value={teamFilter}
+            onChange={(e) => {
+              setTeamFilter(e.target.value);
+              setLoading(true);
+            }}
+            aria-label="Filter by team"
+          >
+            <option value="">All teams</option>
+            {filterOptions.teams.map((team) => (
+              <option key={team.id} value={team.id}>
+                {team.name}
+              </option>
+            ))}
+          </select>
+        )}
 
         {hasActiveFilters && (
           <button

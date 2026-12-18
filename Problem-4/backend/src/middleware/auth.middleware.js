@@ -36,9 +36,7 @@ const authenticate = async (req, res, next) => {
       include: {
         users: {
           include: {
-            agency_memberships: {
-              where: { agency_id: agencyId },
-            },
+            agency_memberships: true,
           },
         },
       },
@@ -48,8 +46,12 @@ const authenticate = async (req, res, next) => {
       return next(createHttpError(401, 'Session has expired or been revoked'));
     }
 
-    const membership = session.users.agency_memberships?.[0];
-    if (!membership || membership.status !== 'ACTIVE') {
+    const membership = session.users.agency_memberships;
+    if (
+      !membership ||
+      membership.agency_id !== agencyId ||
+      membership.status !== 'ACTIVE'
+    ) {
       return next(createHttpError(403, 'Agency membership is suspended or inactive'));
     }
 

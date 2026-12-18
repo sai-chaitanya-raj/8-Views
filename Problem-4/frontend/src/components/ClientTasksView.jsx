@@ -4,11 +4,15 @@ import {
   createTask,
   updateTask,
   updateTaskStatus,
+  assignTeamToTask,
+  removeTeamFromTask,
   addTaskDependency,
   removeTaskDependency,
 } from '../api/tasksApi';
 import { fetchAgencyUsers } from '../api/authApi';
+import { fetchTeams } from '../api/orgApi';
 import {
+  ROLES,
   PERMISSION_KEYS,
   hasPermission,
   canUpdateTaskStatus,
@@ -29,6 +33,8 @@ export default function ClientTasksView({
 }) {
   const canCreateTask = hasPermission(user, PERMISSION_KEYS.TASK_CREATE);
   const canAssignTasks = hasPermission(user, PERMISSION_KEYS.TASK_ASSIGN);
+  const canAssignTeams = hasPermission(user, PERMISSION_KEYS.TASK_TEAM_ASSIGN);
+  const canReadOrgTeams = hasPermission(user, PERMISSION_KEYS.ORG_TEAM_READ);
   const canManageDependencies = hasPermission(
     user,
     PERMISSION_KEYS.TASK_DEPENDENCY_MANAGE
@@ -37,6 +43,9 @@ export default function ClientTasksView({
 
   const [tasks, setTasks] = useState([]);
   const [agencyUsers, setAgencyUsers] = useState([]);
+  const [agencyTeams, setAgencyTeams] = useState([]);
+  const [filterAssignee, setFilterAssignee] = useState('');
+  const [filterTeam, setFilterTeam] = useState('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
@@ -44,9 +53,12 @@ export default function ClientTasksView({
   const [dueDate, setDueDate] = useState('');
   const [priority, setPriority] = useState('medium');
   const [assignedTo, setAssignedTo] = useState('');
+  const [selectedTeamId, setSelectedTeamId] = useState('');
   const [creating, setCreating] = useState(false);
   const [createError, setCreateError] = useState('');
   const [updatingId, setUpdatingId] = useState(null);
+  const [teamSelections, setTeamSelections] = useState({});
+  const [teamBusyTaskId, setTeamBusyTaskId] = useState(null);
   const [depSelections, setDepSelections] = useState({});
   const [depBusyTaskId, setDepBusyTaskId] = useState(null);
 
@@ -54,7 +66,10 @@ export default function ClientTasksView({
     setLoading(true);
     setError('');
     try {
-      const response = await fetchClientTasks(client.id);
+      const response = await fetchClientTasks(client.id, {
+        assigned_to: filterAssignee,
+        team_id: filterTeam,
+      });
       setTasks(response.data || []);
     } catch (err) {
       setTasks([]);
@@ -62,24 +77,31 @@ export default function ClientTasksView({
     } finally {
       setLoading(false);
     }
-  }, [client.id]);
+  }, [client.id, filterAssignee, filterTeam]);
 
   useEffect(() => {
     loadTasks();
   }, [loadTasks]);
 
   useEffect(() => {
-    const dirty = Boolean(title.trim() || dueDate || assignedTo);
+    const dirty = Boolean(title.trim() || dueDate || assignedTo || selectedTeamId);
     onDirtyChange?.(dirty);
     return () => onDirtyChange?.(false);
-  }, [title, dueDate, assignedTo, onDirtyChange]);
+  }, [title, dueDate, assignedTo, selectedTeamId, onDirtyChange]);
 
   useEffect(() => {
     if (!canAssignTasks) return;
     fetchAgencyUsers()
-      .then((res) => setAgencyUsers(res.data || []))
+      .then((res) => setAgencyUsers(Array.isArray(res?.data) ? res.data : []))
       .catch(() => setAgencyUsers([]));
   }, [canAssignTasks]);
+
+  useEffect(() => {
+    if (!canReadOrgTeams) return;
+    fetchTeams({ status: 'ACTIVE', limit: 100 })
+      .then((res) => setAgencyTeams(Array.isArray(res?.data) ? res.data : []))
+      .catch(() => setAgencyTeams([]));
+  }, [canReadOrgTeams]);
 
   const handleCreateTask = async (e) => {
     e.preventDefault();
@@ -91,12 +113,14 @@ export default function ClientTasksView({
         due_date: dueDate || null,
         priority,
         ...(assignedTo ? { assigned_to: assignedTo } : {}),
+        ...(selectedTeamId ? { team_ids: [selectedTeamId] } : {}),
         status: 'todo',
       });
       setTitle('');
       setDueDate('');
       setPriority('medium');
       setAssignedTo('');
+      setSelectedTeamId('');
       await loadTasks();
     } catch (err) {
       setCreateError(err.message || 'Failed to create task.');
@@ -179,10 +203,53 @@ export default function ClientTasksView({
     }
   };
 
-  const activeUsers = agencyUsers.filter(
-    (m) => m.membership_status !== 'SUSPENDED'
+  const handleAssignTaskTeam = async (taskId) => {
+    const teamId = teamSelections[taskId];
+    if (!teamId) return;
+    setTeamBusyTaskId(taskId);
+    setError('');
+    try {
+      const response = await assignTeamToTask(taskId, teamId);
+      const updatedTeams = response.data || [];
+      setTeamSelections((prev) => ({ ...prev, [taskId]: '' }));
+      setTasks((prev) =>
+        prev.map((t) => (t.id === taskId ? { ...t, teams: updatedTeams } : t))
+      );
+    } catch (err) {
+      setError(err.message || 'Failed to assign team to task.');
+    } finally {
+      setTeamBusyTaskId(null);
+    }
+  };
+
+  const handleRemoveTaskTeam = async (taskId, teamId) => {
+    setTeamBusyTaskId(taskId);
+    setError('');
+    try {
+      const response = await removeTeamFromTask(taskId, teamId);
+      const updatedTeams = response.data || [];
+      setTasks((prev) =>
+        prev.map((t) => (t.id === taskId ? { ...t, teams: updatedTeams } : t))
+      );
+    } catch (err) {
+      setError(err.message || 'Failed to remove team from task.');
+    } finally {
+      setTeamBusyTaskId(null);
+    }
+  };
+
+  const safeUsers = Array.isArray(agencyUsers) ? agencyUsers : [];
+  const safeTeams = Array.isArray(agencyTeams) ? agencyTeams : [];
+  const activeUsers = safeUsers.filter(
+    (m) => m.membership_status !== 'SUSPENDED' && m.status !== 'SUSPENDED'
   );
-  const userNameById = new Map(agencyUsers.map((u) => [u.id, u.name]));
+  const selectableTeams = safeTeams.filter((t) => {
+    if (user?.role !== ROLES.MANAGER) return true;
+    return Array.isArray(t.managers)
+      ? t.managers.some((m) => String(m.id) === String(user.id))
+      : true;
+  });
+  const userNameById = new Map(safeUsers.map((u) => [u.id, u.name]));
 
   return (
     <section className={embedded ? 'workspace-tab-panel' : 'page-section'}>
@@ -264,12 +331,75 @@ export default function ClientTasksView({
                 ))}
               </select>
             </label>
+            {canAssignTeams && (
+              <label className="form-field">
+                <span>Assign Team</span>
+                <select
+                  value={selectedTeamId}
+                  onChange={(e) => setSelectedTeamId(e.target.value)}
+                  aria-label="Assign team to task"
+                >
+                  <option value="">No team</option>
+                  {selectableTeams.map((team) => (
+                    <option key={team.id} value={team.id}>
+                      {team.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
             <button type="submit" className="btn-primary" disabled={creating}>
               {creating ? 'Adding...' : '+ Add Task'}
             </button>
           </div>
         </form>
       )}
+
+      <div className="toolbar">
+        {user?.role !== ROLES.EMPLOYEE && activeUsers.length > 0 && (
+          <select
+            className="status-select"
+            value={filterAssignee}
+            onChange={(e) => setFilterAssignee(e.target.value)}
+            aria-label="Filter client tasks by assignee"
+          >
+            <option value="">All assignees</option>
+            <option value="unassigned">Unassigned</option>
+            {activeUsers.map((member) => (
+              <option key={member.id} value={member.id}>
+                {member.name}
+              </option>
+            ))}
+          </select>
+        )}
+        {safeTeams.length > 0 && (
+          <select
+            className="status-select"
+            value={filterTeam}
+            onChange={(e) => setFilterTeam(e.target.value)}
+            aria-label="Filter client tasks by team"
+          >
+            <option value="">All teams</option>
+            {safeTeams.map((team) => (
+              <option key={team.id} value={team.id}>
+                {team.name}
+              </option>
+            ))}
+          </select>
+        )}
+        {(filterAssignee || filterTeam) && (
+          <button
+            type="button"
+            className="btn-secondary btn-sm"
+            onClick={() => {
+              setFilterAssignee('');
+              setFilterTeam('');
+            }}
+          >
+            Clear Filters
+          </button>
+        )}
+      </div>
 
       {error && (
         <div className="alert alert-error" role="alert">
@@ -319,12 +449,80 @@ export default function ClientTasksView({
                       <span>
                         Due: {task.due_date ? task.due_date : 'No due date'}
                       </span>
-                      {task.assigned_to && !canAssignTasks && (
-                        <span>
-                          Assigned:{' '}
-                          {userNameById.get(task.assigned_to) ||
-                            `User #${task.assigned_to}`}
-                        </span>
+                      <span>
+                        Responsible:{' '}
+                        {task.assignee?.name ||
+                          (task.assigned_to
+                            ? userNameById.get(task.assigned_to) ||
+                              `User #${task.assigned_to}`
+                            : 'Unassigned')}
+                      </span>
+                    </div>
+                    <div className="task-deps-row">
+                      <span className="deps-label">Teams:</span>
+                      {task.teams && task.teams.length > 0 ? (
+                        <div className="deps-chips">
+                          {task.teams.map((team) => (
+                            <span key={team.id} className="dep-chip">
+                              {team.name}
+                              {canAssignTeams && (
+                                <button
+                                  type="button"
+                                  className="dep-remove-btn"
+                                  title={`Remove ${team.name}`}
+                                  disabled={teamBusyTaskId === task.id}
+                                  onClick={() =>
+                                    handleRemoveTaskTeam(task.id, team.id)
+                                  }
+                                >
+                                  ×
+                                </button>
+                              )}
+                            </span>
+                          ))}
+                        </div>
+                      ) : (
+                        <span className="muted">None</span>
+                      )}
+                      {canAssignTeams && selectableTeams.length > 0 && (
+                        <div className="dep-add-controls">
+                          <select
+                            className="dep-select"
+                            value={teamSelections[task.id] || ''}
+                            onChange={(e) =>
+                              setTeamSelections((prev) => ({
+                                ...prev,
+                                [task.id]: e.target.value,
+                              }))
+                            }
+                            aria-label={`Assign team to ${task.title}`}
+                          >
+                            <option value="">+ Assign team...</option>
+                            {selectableTeams
+                              .filter(
+                                (t) =>
+                                  !(task.teams || []).some(
+                                    (assigned) => assigned.id === t.id
+                                  )
+                              )
+                              .map((team) => (
+                                <option key={team.id} value={team.id}>
+                                  {team.name}
+                                </option>
+                              ))}
+                          </select>
+                          <button
+                            type="button"
+                            className="btn-secondary btn-sm"
+                            disabled={
+                              !teamSelections[task.id] ||
+                              teamBusyTaskId === task.id
+                            }
+                            onClick={() => handleAssignTaskTeam(task.id)}
+                          >
+                            Add Team
+                          </button>
+                        </div>
                       )}
                     </div>
                   </div>

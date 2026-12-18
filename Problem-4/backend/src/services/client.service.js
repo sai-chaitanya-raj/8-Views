@@ -1,8 +1,13 @@
 
 import prisma from '../lib/prisma.js';
 import { createHttpError } from '../utils/parseId.js';
-import { ROLES } from '../config/permissions.js';
+import { ROLES, CLIENT_ACCESS_LEVELS } from '../config/permissions.js';
 import { recordActivity, recordActivityBatch } from './activity.service.js';
+import {
+  buildAccessibleClientsWhere,
+  resolveClientAccess,
+} from './clientPolicy.service.js';
+import { enrichClientsWithAccessMetadata } from './clientAccess.service.js';
 
 const findClientOrThrow = async (agencyId, clientId) => {
   const client = await prisma.clients.findFirst({
@@ -19,59 +24,30 @@ const findClientOrThrow = async (agencyId, clientId) => {
   return client;
 };
 
-const findActiveClientOrThrow = async (agencyId, clientId, actor = null) => {
-  const client = await prisma.clients.findFirst({
-    where: {
-      id: clientId,
-      agency_id: agencyId,
-      archived_at: null,
-    },
+const findActiveClientOrThrow = async (
+  agencyId,
+  clientId,
+  actor = null,
+  requiredLevel = CLIENT_ACCESS_LEVELS.VIEW
+) => {
+  const { client } = await resolveClientAccess(agencyId, clientId, actor, {
+    requiredLevel,
   });
-
-  if (!client) {
-    throw createHttpError(404, 'Client not found');
-  }
-
-  if (actor?.role === ROLES.EMPLOYEE) {
-    const assignedTask = await prisma.tasks.findFirst({
-      where: {
-        agency_id: agencyId,
-        client_id: clientId,
-        assigned_to: actor.userId,
-      },
-      select: { id: true },
-    });
-
-    if (!assignedTask) {
-      throw createHttpError(
-        403,
-        'You can only access clients with tasks assigned to you'
-      );
-    }
-  }
-
   return client;
 };
 
 const listClientsByArchiveState = async (
   agencyId,
   archived,
-  { search, status, page = 1, limit = 20 } = {},
+  { search, status, owner_user_id: ownerUserId, unassigned = false, page = 1, limit = 20 } = {},
   actor = null
 ) => {
-  const where = {
-    agency_id: agencyId,
-    archived_at: archived ? { not: null } : null,
-  };
-
-  if (!archived && actor?.role === ROLES.EMPLOYEE) {
-    where.tasks = {
-      some: {
+  const where = archived
+    ? {
         agency_id: agencyId,
-        assigned_to: actor.userId,
-      },
-    };
-  }
+        archived_at: { not: null },
+      }
+    : buildAccessibleClientsWhere(agencyId, actor);
 
   if (search) {
     where.name = {
@@ -82,6 +58,14 @@ const listClientsByArchiveState = async (
 
   if (status) {
     where.status = status;
+  }
+
+  if (!archived) {
+    if (unassigned) {
+      where.owner_user_id = null;
+    } else if (ownerUserId) {
+      where.owner_user_id = BigInt(ownerUserId);
+    }
   }
 
   const skip = (page - 1) * limit;
@@ -98,7 +82,7 @@ const listClientsByArchiveState = async (
     prisma.clients.count({ where }),
   ]);
 
-  let enrichedClients = clients;
+  let enrichedWithCounts = clients;
   if (!archived && actor?.role === ROLES.EMPLOYEE && clients.length > 0) {
     const taskCounts = await prisma.tasks.groupBy({
       by: ['client_id'],
@@ -112,11 +96,17 @@ const listClientsByArchiveState = async (
     const countMap = new Map(
       taskCounts.map((row) => [row.client_id.toString(), row._count._all])
     );
-    enrichedClients = clients.map((client) => ({
+    enrichedWithCounts = clients.map((client) => ({
       ...client,
       assigned_task_count: countMap.get(client.id.toString()) || 0,
     }));
   }
+
+  const enrichedClients = await enrichClientsWithAccessMetadata(
+    agencyId,
+    enrichedWithCounts,
+    actor
+  );
 
   const totalPages = Math.max(1, Math.ceil(total / limit));
 
@@ -142,7 +132,13 @@ const getArchivedClients = async (agencyId, filters = {}) => {
 };
 
 const getClientById = async (agencyId, clientId, actor = null) => {
-  return findActiveClientOrThrow(agencyId, clientId, actor);
+  const client = await findActiveClientOrThrow(agencyId, clientId, actor);
+  const enriched = await enrichClientsWithAccessMetadata(
+    agencyId,
+    [client],
+    actor
+  );
+  return enriched[0];
 };
 
 const createClient = async (agencyId, clientData, actor = null) => {
@@ -187,22 +183,17 @@ const createClient = async (agencyId, clientData, actor = null) => {
 
 const updateClient = async (agencyId, clientId, clientData, actor = null) => {
   return prisma.$transaction(async (tx) => {
-    await tx.$queryRaw`SELECT id FROM clients WHERE id = ${clientId} AND agency_id = ${agencyId} FOR UPDATE`;
-
-    const existing = await tx.clients.findFirst({
-      where: {
-        id: clientId,
-        agency_id: agencyId,
-      },
-    });
-
-    if (!existing) {
-      throw createHttpError(404, 'Client not found');
-    }
-
-    if (existing.archived_at) {
-      throw createHttpError(400, 'Cannot edit an archived client');
-    }
+    const { client: existing } = await resolveClientAccess(
+      agencyId,
+      clientId,
+      actor,
+      {
+        tx,
+        requiredLevel: CLIENT_ACCESS_LEVELS.EDIT,
+        archivedAsBadRequest: true,
+        lockClient: true,
+      }
+    );
 
     const data = {
       updated_at: new Date(),

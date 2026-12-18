@@ -73,6 +73,7 @@ export default function CalendarPage({ user }) {
   const [statusFilter, setStatusFilter] = useState('');
   const [assigneeFilter, setAssigneeFilter] = useState('');
   const [clientFilter, setClientFilter] = useState('');
+  const [teamFilter, setTeamFilter] = useState('');
   const [clientSearchInput, setClientSearchInput] = useState('');
 
   const [events, setEvents] = useState([]);
@@ -89,6 +90,7 @@ export default function CalendarPage({ user }) {
     clientsTotal: 0,
     clientsTruncated: false,
     assignees: [],
+    teams: [],
   });
   const [searchableClients, setSearchableClients] = useState(null);
 
@@ -150,8 +152,17 @@ export default function CalendarPage({ user }) {
       status: statusFilter,
       assigneeId: isEmployee ? '' : assigneeFilter,
       clientId: clientFilter,
+      teamId: teamFilter,
     }),
-    [appliedSearch, priorityFilter, statusFilter, assigneeFilter, clientFilter, isEmployee]
+    [
+      appliedSearch,
+      priorityFilter,
+      statusFilter,
+      assigneeFilter,
+      clientFilter,
+      teamFilter,
+      isEmployee,
+    ]
   );
 
   useEffect(() => {
@@ -185,6 +196,7 @@ export default function CalendarPage({ user }) {
           clientsTotal: payload.filterOptions?.clientsTotal || 0,
           clientsTruncated: Boolean(payload.filterOptions?.clientsTruncated),
           assignees: payload.filterOptions?.assignees || [],
+          teams: payload.filterOptions?.teams || [],
         });
         setEventsError('');
       })
@@ -291,6 +303,7 @@ export default function CalendarPage({ user }) {
     setStatusFilter('');
     setAssigneeFilter('');
     setClientFilter('');
+    setTeamFilter('');
     setClientSearchInput('');
     setSearchableClients(null);
     setUnscheduledPage(1);
@@ -303,7 +316,8 @@ export default function CalendarPage({ user }) {
       priorityFilter ||
       statusFilter ||
       assigneeFilter ||
-      clientFilter
+      clientFilter ||
+      teamFilter
   );
 
   const handleViewChange = (nextView) => {
@@ -400,6 +414,7 @@ export default function CalendarPage({ user }) {
         client: ext.client || null,
         assigned_to: ext.assigned_to || ext.assignee?.id || null,
         assignee: ext.assignee || null,
+        teams: ext.teams || [],
       },
       date: '',
     });
@@ -610,6 +625,27 @@ export default function CalendarPage({ user }) {
             </option>
           ))}
         </select>
+
+        {filterOptions.teams?.length > 0 && (
+          <select
+            className="status-select"
+            value={teamFilter}
+            onChange={(e) => {
+              setTeamFilter(e.target.value);
+              setUnscheduledPage(1);
+              setLoadingEvents(true);
+              setLoadingUnscheduled(true);
+            }}
+            aria-label="Calendar team filter"
+          >
+            <option value="">All teams</option>
+            {filterOptions.teams.map((t) => (
+              <option key={t.id} value={t.id}>
+                {t.name}
+              </option>
+            ))}
+          </select>
+        )}
 
         {hasActiveFilters && (
           <button
@@ -972,6 +1008,7 @@ export default function CalendarPage({ user }) {
           clients={filterOptions.clients}
           clientsTruncated={filterOptions.clientsTruncated}
           assignees={filterOptions.assignees}
+          teams={filterOptions.teams || []}
           onClose={() => setModalState(null)}
           onSaved={() => {
             setModalState(null);

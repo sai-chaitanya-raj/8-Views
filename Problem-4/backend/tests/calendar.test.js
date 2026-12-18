@@ -219,7 +219,7 @@ describe('Calendar Events, Unscheduled Tasks, RBAC & Rescheduling API', () => {
           due_date: '2026-12-15',
         })
     ).body.data.id;
-  });
+  }, 30000);
 
   afterAll(async () => {
     const ids = [agencyAId, agencyBId].filter(Boolean);

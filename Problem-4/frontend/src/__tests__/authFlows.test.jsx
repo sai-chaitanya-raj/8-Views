@@ -656,7 +656,7 @@ describe('Frontend Authentication, Refresh, RBAC & Verification Flows', () => {
     await waitFor(() => {
       expect(screen.getByText('2 tasks')).toBeInTheDocument();
       expect(
-        screen.getByText('Showing clients with tasks assigned to you.')
+        screen.getByText('Showing clients you own, belong to, or have tasks for.')
       ).toBeInTheDocument();
     });
 
@@ -665,7 +665,7 @@ describe('Frontend Authentication, Refresh, RBAC & Verification Flows', () => {
     render(<App />);
     await waitFor(() => {
       expect(
-        screen.getByText('No clients have tasks assigned to you yet.')
+        screen.getByText('No accessible clients assigned to you yet.')
       ).toBeInTheDocument();
     });
   });
@@ -698,5 +698,140 @@ describe('Frontend Authentication, Refresh, RBAC & Verification Flows', () => {
       ).toBeInTheDocument();
     });
     expect(screen.getByRole('button', { name: 'Retry Session' })).toBeInTheDocument();
+  });
+
+  test('syncs user state from /auth/me for both { data: { user } } and { data: user } shapes without clearing on missing id', async () => {
+    const initialUser = {
+      id: '5',
+      agency_id: '10',
+      name: 'Synced Member',
+      email: 'sync@agency.com',
+      role: 'EMPLOYEE',
+      email_verified: true,
+      agency: { id: '10', name: 'Test Agency' },
+    };
+
+    let meCall = 0;
+    globalThis.fetch = vi.fn((url) => {
+      if (url.endsWith('/auth/refresh')) {
+        return mockJsonResponse(200, {
+          success: true,
+          data: { accessToken: 'tok-sync', user: initialUser },
+        });
+      }
+      if (url.endsWith('/auth/me')) {
+        meCall += 1;
+        if (meCall === 1) {
+          return mockJsonResponse(200, {
+            success: true,
+            data: { ...initialUser, role: 'MANAGER' },
+          });
+        }
+        if (meCall === 2) {
+          return mockJsonResponse(200, {
+            success: true,
+            data: { user: { ...initialUser, role: 'ADMIN', name: 'Wrapped Admin' } },
+          });
+        }
+        return mockJsonResponse(200, {
+          success: true,
+          data: { ok: true },
+        });
+      }
+      if (url.includes('/clients')) {
+        return mockJsonResponse(200, {
+          success: true,
+          data: [],
+          pagination: {
+            total: 0,
+            page: 1,
+            limit: 10,
+            totalPages: 1,
+            hasNext: false,
+            hasPrev: false,
+          },
+        });
+      }
+      return mockJsonResponse(200, { success: true, data: [] });
+    });
+
+    render(<App />);
+
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: 'Clients' })).toBeInTheDocument();
+    });
+    expect(screen.queryByRole('button', { name: 'Team' })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Overdue Tasks' }));
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Team' })).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Clients' }));
+    await waitFor(() => {
+      expect(screen.getByText('Wrapped Admin')).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Overdue Tasks' }));
+    await waitFor(() => {
+      expect(screen.getByText('Wrapped Admin')).toBeInTheDocument();
+    });
+    expect(meCall).toBe(3);
+  });
+
+  test('TeamPage hides self-role and self-suspend controls while allowing management of other agency members', async () => {
+    const adminUser = {
+      id: '1',
+      agency_id: '10',
+      name: 'Boss Admin',
+      email: 'admin@agency.com',
+      role: 'ADMIN',
+      membership_status: 'ACTIVE',
+      email_verified: true,
+      agency: { id: '10', name: 'Test Agency' },
+    };
+
+    window.history.pushState({}, '', '/team');
+    globalThis.fetch = vi.fn((url) => {
+      if (url.endsWith('/auth/refresh')) {
+        return mockJsonResponse(200, {
+          success: true,
+          data: { accessToken: 'admin-tok', user: adminUser },
+        });
+      }
+      if (url.endsWith('/auth/users')) {
+        return mockJsonResponse(200, {
+          success: true,
+          data: [
+            {
+              id: '1',
+              name: 'Boss Admin',
+              email: 'admin@agency.com',
+              role: 'ADMIN',
+              membership_status: 'ACTIVE',
+              email_verified: true,
+            },
+            {
+              id: '2',
+              name: 'Elena Worker',
+              email: 'elena@agency.com',
+              role: 'EMPLOYEE',
+              membership_status: 'ACTIVE',
+              email_verified: true,
+            },
+          ],
+        });
+      }
+      return mockJsonResponse(200, { success: true, data: {} });
+    });
+
+    render(<App />);
+
+    await waitFor(() => {
+      expect(screen.getByText('Elena Worker')).toBeInTheDocument();
+    });
+    expect(screen.queryByLabelText('Role for Boss Admin')).not.toBeInTheDocument();
+    expect(screen.getByLabelText('Role for Elena Worker')).toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: 'Suspend' })).toHaveLength(1);
   });
 });

@@ -93,6 +93,10 @@ export default function OverdueDashboard({ onSelectClient }) {
                   <li key={task.id} className="overdue-task-item">
                     <span>
                       <strong>{task.title}</strong> ({task.status.replace('_', ' ')})
+                      {task.assignee?.name ? ` · ${task.assignee.name}` : ' · Unassigned'}
+                      {task.teams?.length > 0
+                        ? ` · Teams: ${task.teams.map((t) => t.name).join(', ')}`
+                        : ''}
                     </span>
                     <span className="overdue-days">
                       Due {task.due_date} · {task.days_overdue}d overdue

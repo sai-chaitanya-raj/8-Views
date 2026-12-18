@@ -40,7 +40,8 @@
 - **Employee strict field whitelisting**: `enforceAllowedBodyFields` rejects any request field other than `status` with `403` before validation strips unknown fields.
 - **Last-active-Admin concurrency lock**: `auth.service.js` (`updateMemberRole`, `updateMemberStatus`) locks the parent `agencies` row (`SELECT ... FOR UPDATE`) inside `prisma.$transaction`, preventing concurrent demotions or suspensions from leaving zero active `ADMIN`s.
 - **Task & Dependency concurrency/archival rules**: `addTaskDependency` locks the `agencies` row inside `prisma.$transaction` before BFS cycle detection and enforces same-client prerequisites; tasks under archived clients remain preserved in PostgreSQL as read-only (`400`) until restored by an `ADMIN`.
-- **Live role/suspension enforcement**: `auth.middleware.js` reads `agency_memberships` (`role`, `status`) on every request, revokes active sessions upon suspension (`MEMBERSHIP_SUSPENDED`), and the frontend refreshes `/auth/me` on route navigation to evict stale role permissions.
+- **Live role/suspension enforcement**: `auth.middleware.js` reads `agency_memberships` (`role`, `status`) as the single authoritative role/status source on every request, revokes active sessions upon suspension (`MEMBERSHIP_SUSPENDED`), rejects self-role changes (`403` in `updateMemberRole`), and the frontend refreshes `/auth/me` on route navigation to evict stale role permissions.
+- **Database-level membership invariants (Phase 2 — `0007_agency_membership_foundation`)**: `agency_memberships` enforces `fk_memberships_user_agency` (`FOREIGN KEY (user_id, agency_id) REFERENCES users(id, agency_id) ON DELETE CASCADE`), `uq_membership_user` (strict one-agency one-membership-per-user model), and `uq_membership_id_agency` (for future organizational composite FKs). Duplicate `users.role` was backfilled into `agency_memberships` and dropped so only one authoritative role exists.
 - Cross-agency user IDs or task assignments return `404` and are blocked by PostgreSQL composite foreign keys `(id, agency_id)`.
 
 ## 4. Email Service (Brevo) & Templates
@@ -67,8 +68,33 @@
 - Migrations live in `backend/prisma/migrations/`:
   - `0000_baseline`: Existing 5-table schema + `002_level2_indexes.sql`.
   - `0001_phase1_auth_security`: Non-destructive role normalization (`'admin' -> 'ADMIN'`, `'member' -> 'EMPLOYEE'`), `email_verified` columns, `agency_memberships` backfill, `sessions`, `password_reset_tokens`, `email_verification_tokens`, and `security_events`.
+  - `0002`–`0006`: `tasks.priority`, calendar partial indexes, `client_notes`, `activity_logs` + FK cascade/set-null cleanup.
+  - `0007_agency_membership_foundation`: Ensures `agency_memberships` backfill from `users`, enforces composite FK `fk_memberships_user_agency`, `uq_membership_user`, and `uq_membership_id_agency`, and removes the duplicate `users.role` column so `agency_memberships.role` is the single authoritative role.
+  - `0008_departments_and_teams`: Creates `departments`, `teams`, `team_memberships`, and `team_managers` with composite tenant FKs (`ON DELETE RESTRICT`), case-insensitive unique department/team name indexes, and membership/manager constraints.
+  - `0009_reporting_hierarchy`: Adds self-referencing reporting relationship (`reports_to_membership_id`, `fk_memberships_reports_to`, `chk_memberships_no_self_report`), `job_title`, hierarchy indexes, and nullable `activity_logs.client_id` for transactional `'hierarchy'` events.
 - **Deployment order**:
   1. For an existing pre-Prisma-Migrate DB: `npx prisma migrate resolve --applied 0000_baseline --config prisma7.config.js`
   2. Apply Phase 1 migration: `npx prisma migrate deploy --config prisma7.config.js`
   3. Generate client: `npx prisma generate --config prisma7.config.js`
 - **Rollback**: Take a `pg_dump` backup prior to `migrate deploy`. Phase 1 adds new tables/columns without dropping existing client/task data, so rollback restores the backup or drops the new tables while restoring the prior `chk_users_role` constraint.
+
+---
+
+## 9. Phase 5 — Client Ownership & Access Management
+
+- **Client Ownership**: Nullable `clients.owner_user_id` referencing `(id, agency_id)` on `users` via `fk_clients_owner_user` (`ON DELETE RESTRICT`). Only `ADMIN` and `MANAGER` (`CLIENT_OWNERSHIP_MANAGE`) can assign, change, or remove primary owners; suspended users and read-only `VIEWER` users are rejected.
+- **Direct Client Memberships (`client_memberships`)**: Scoped per `(agency_id, client_id, user_id)` with `access_level IN ('VIEW', 'EDIT', 'MANAGE')` and non-destructive revocation (`status IN ('ACTIVE', 'REVOKED')`, `revoked_at`). Read-only `VIEWER` users are permanently blocked from receiving `EDIT` or `MANAGE` client access.
+- **Team-Based Client Access (`client_team_memberships`)**: Scoped per `(agency_id, client_id, team_id)` with composite FKs to both `clients(id, agency_id)` and `teams(id, agency_id)`. Active members of an active assigned team receive `VIEW` access automatically without auto-creating individual `client_memberships` rows; removing team assignment, leaving a team, or deactivating a team revokes team-derived access immediately while preserving business records.
+- **Centralized Resolution (`clientPolicy.service.js`)**: Every client read, edit, overview, note, activity, Kanban, and calendar client-filter check passes through `resolveClientAccess` and `buildAccessibleClientsWhere`, guaranteeing agency isolation and role boundaries at the PostgreSQL query layer.
+
+---
+
+## 10. Phase 6 — Advanced Task Assignment & Team Workflows
+
+- **Task Team Assignment (`task_team_assignments`)**: Additive table storing zero, one, or multiple active team assignments per task with composite foreign keys `(task_id, agency_id) -> tasks(id, agency_id)` (`ON DELETE CASCADE`) and `(team_id, agency_id) -> teams(id, agency_id)` (`ON DELETE RESTRICT`), while preserving `tasks.assigned_to` for the responsible individual and `tasks.created_by` for attribution.
+- **Role & Team Manager Scoping (`taskAssignment.service.js`)**: Agency `ADMIN` may assign active agency members and active teams across their agency; `MANAGER` / Team Managers can assign/remove teams only when listed in `team_managers` for those active teams and holding non-`VIEW` client access (`resolveClientAccess` with `EDIT` required). Reporting managers (`reports_to_membership_id`), plain `EMPLOYEE` users, and `VIEW`-only client members are rejected (`403`) on task creation, editing, and assignment mutations.
+- **Workload & Search**: `GET /api/v1/workload/teams` and `GET /api/v1/workload/individuals` aggregate active team and employee task counts scoped by client and team visibility rules.
+- **Phase 7 Analytics Scope & Deduplication**:
+  - **Admin Overview (`GET /api/v1/analytics/agency`)**: Requires `ANALYTICS_AGENCY_READ` (`ADMIN` only); non-admin roles receive `403`.
+  - **Scoped Reporting (`/analytics/performance`, `/departments`, `/teams`, `/employees`, `/clients`)**: `MANAGER` access is scoped by `team_managers`, active `team_memberships`, and `agency_memberships` reporting subtrees while strictly intersecting accessible clients; `EMPLOYEE` access is restricted to self-only employee analytics and permitted team/client views; `VIEWER` cannot query individual employee analytics (`403`) or admin overview (`403`).
+  - **Data Accuracy**: Archived clients (`archived_at IS NOT NULL`), suspended memberships, and inactive teams are excluded from active counts; PostgreSQL queries deduplicate by `COUNT(DISTINCT tasks.id)` and compute `avgCompletionHours` solely from verified `TASK_COMPLETED` `activity_logs` timestamps (`null` when unavailable).

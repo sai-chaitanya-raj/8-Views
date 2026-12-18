@@ -48,6 +48,11 @@ const optionalAssigneeSchema = z
   .union([positiveIdInputSchema('assigned_to'), z.null()])
   .optional();
 
+const optionalTeamIdsSchema = z
+  .array(positiveIdInputSchema('team_ids'))
+  .max(50, 'Cannot assign more than 50 teams to a single task')
+  .optional();
+
 const optionalDescriptionSchema = z
   .union([
     z.string().trim().max(5000, 'Description cannot exceed 5000 characters'),
@@ -68,6 +73,8 @@ const createTaskSchema = z.object({
   due_date: optionalDueDateSchema,
 
   assigned_to: optionalAssigneeSchema,
+
+  team_ids: optionalTeamIdsSchema,
 
   status: z.enum(TASK_STATUSES).default('todo'),
 
@@ -97,6 +104,8 @@ const updateTaskSchema = z
     due_date: optionalDueDateSchema,
 
     assigned_to: optionalAssigneeSchema,
+
+    team_ids: optionalTeamIdsSchema,
 
     status: z.enum(TASK_STATUSES).optional(),
 
@@ -141,6 +150,8 @@ const kanbanBoardQuerySchema = z.object({
 
   client_id: positiveIdInputSchema('client_id').optional(),
 
+  team_id: positiveIdInputSchema('team_id').optional(),
+
   page: z
     .string()
     .regex(/^[1-9]\d{0,6}$/, 'page must be a positive integer')
@@ -182,6 +193,7 @@ const calendarEventsQuerySchema = z
       .union([z.literal('unassigned'), positiveIdInputSchema('assigneeId')])
       .optional(),
     clientId: positiveIdInputSchema('clientId').optional(),
+    teamId: positiveIdInputSchema('teamId').optional(),
     priority: z
       .enum(TASK_PRIORITIES, {
         message: 'Priority must be one of: low, medium, high',
@@ -226,6 +238,7 @@ const calendarUnscheduledQuerySchema = z
       .union([z.literal('unassigned'), positiveIdInputSchema('assigneeId')])
       .optional(),
     clientId: positiveIdInputSchema('clientId').optional(),
+    teamId: positiveIdInputSchema('teamId').optional(),
     priority: z
       .enum(TASK_PRIORITIES, {
         message: 'Priority must be one of: low, medium, high',
@@ -266,6 +279,61 @@ const addDependencySchema = z.object({
   depends_on_task_id: positiveIdInputSchema('depends_on_task_id'),
 });
 
+const assignIndividualTaskSchema = z
+  .object({
+    assigned_to: z.union([positiveIdInputSchema('assigned_to'), z.null()]),
+  })
+  .strict();
+
+const assignTaskTeamSchema = z
+  .object({
+    team_id: positiveIdInputSchema('team_id'),
+  })
+  .strict();
+
+const listTasksQuerySchema = z
+  .object({
+    search: z.string().trim().max(150).optional(),
+    status: z.enum(TASK_STATUSES).optional(),
+    priority: z.enum(TASK_PRIORITIES).optional(),
+    assigned_to: z
+      .union([z.literal('unassigned'), positiveIdInputSchema('assigned_to')])
+      .optional(),
+    client_id: positiveIdInputSchema('client_id').optional(),
+    team_id: positiveIdInputSchema('team_id').optional(),
+    page: z
+      .string()
+      .regex(/^[1-9]\d{0,6}$/, 'page must be a positive integer')
+      .transform(Number)
+      .refine((val) => val >= 1 && val <= 100000)
+      .optional()
+      .default(1),
+    limit: z
+      .string()
+      .regex(/^[1-9]\d{0,2}$/, 'limit must be a positive integer')
+      .transform(Number)
+      .refine((val) => val >= 1 && val <= 100)
+      .optional()
+      .default(20),
+  })
+  .strict();
+
+const clientTasksQuerySchema = z
+  .object({
+    assigned_to: z
+      .union([z.literal('unassigned'), positiveIdInputSchema('assigned_to')])
+      .optional(),
+    team_id: positiveIdInputSchema('team_id').optional(),
+  })
+  .strict();
+
+const workloadQuerySchema = z
+  .object({
+    team_id: positiveIdInputSchema('team_id').optional(),
+    user_id: positiveIdInputSchema('user_id').optional(),
+  })
+  .strict();
+
 export {
   TASK_STATUSES,
   TASK_PRIORITIES,
@@ -277,5 +345,10 @@ export {
   calendarEventsQuerySchema,
   calendarUnscheduledQuerySchema,
   addDependencySchema,
+  assignIndividualTaskSchema,
+  assignTaskTeamSchema,
+  listTasksQuerySchema,
+  clientTasksQuerySchema,
+  workloadQuerySchema,
   isValidIsoDate,
 };

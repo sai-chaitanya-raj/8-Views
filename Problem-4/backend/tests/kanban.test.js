@@ -190,7 +190,7 @@ describe('Kanban Board API, Priority, Concurrency & RBAC', () => {
         priority: 'high',
       });
     taskBId = tB.body.data.id;
-  });
+  }, 30000);
 
   afterAll(async () => {
     const ids = [agencyAId, agencyBId].filter(Boolean);

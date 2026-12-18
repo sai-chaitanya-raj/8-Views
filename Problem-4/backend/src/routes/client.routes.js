@@ -19,6 +19,21 @@ import {
   getClientActivity,
   getClientOverview,
 } from '../controllers/workspace.controller.js';
+import {
+  getClientOwner,
+  setClientOwner,
+  removeClientOwner,
+  getOwnedClients,
+  getAccessibleClients,
+  getMyClientAccess,
+  getClientAccessUsers,
+  grantClientAccess,
+  updateClientAccessLevel,
+  revokeClientAccess,
+  getClientTeams,
+  assignTeamToClient,
+  removeTeamFromClient,
+} from '../controllers/clientAccess.controller.js';
 
 import authenticate from '../middleware/auth.middleware.js';
 import validate from '../middleware/validate.middleware.js';
@@ -37,6 +52,15 @@ import {
   listNotesQuerySchema,
   listActivityQuerySchema,
 } from '../validations/workspace.validation.js';
+import {
+  setClientOwnerSchema,
+  grantClientAccessSchema,
+  updateClientAccessSchema,
+  assignClientTeamSchema,
+  listClientAccessQuerySchema,
+  listOwnedClientsQuerySchema,
+  listAccessibleClientsQuerySchema,
+} from '../validations/clientAccess.validation.js';
 
 router.use(authenticate, requireVerifiedEmail);
 
@@ -55,9 +79,116 @@ router.get(
 );
 
 router.get(
+  '/clients/owned',
+  authorizePermissions(PERMISSION_KEYS.CLIENT_READ),
+  validate(listOwnedClientsQuerySchema, 'query'),
+  getOwnedClients
+);
+
+router.get(
+  '/clients/accessible',
+  authorizePermissions(PERMISSION_KEYS.CLIENT_READ),
+  validate(listAccessibleClientsQuerySchema, 'query'),
+  getAccessibleClients
+);
+
+router.get(
   '/clients/:clientId',
   authorizePermissions(PERMISSION_KEYS.CLIENT_READ),
   getClientById
+);
+
+router.get(
+  '/clients/:clientId/owner',
+  authorizePermissions(PERMISSION_KEYS.CLIENT_READ),
+  getClientOwner
+);
+
+router.put(
+  '/clients/:clientId/owner',
+  authorizePermissions(PERMISSION_KEYS.CLIENT_OWNERSHIP_MANAGE),
+  validate(setClientOwnerSchema),
+  setClientOwner
+);
+
+router.patch(
+  '/clients/:clientId/owner',
+  authorizePermissions(PERMISSION_KEYS.CLIENT_OWNERSHIP_MANAGE),
+  validate(setClientOwnerSchema),
+  setClientOwner
+);
+
+router.delete(
+  '/clients/:clientId/owner',
+  authorizePermissions(PERMISSION_KEYS.CLIENT_OWNERSHIP_MANAGE),
+  removeClientOwner
+);
+
+router.get(
+  '/clients/:clientId/my-access',
+  authorizePermissions(PERMISSION_KEYS.CLIENT_READ),
+  getMyClientAccess
+);
+
+router.get(
+  '/clients/:clientId/access',
+  authorizePermissions(PERMISSION_KEYS.CLIENT_READ),
+  validate(listClientAccessQuerySchema, 'query'),
+  getClientAccessUsers
+);
+
+router.post(
+  '/clients/:clientId/access',
+  authorizePermissions(
+    PERMISSION_KEYS.CLIENT_ACCESS_MANAGE,
+    PERMISSION_KEYS.CLIENT_SCOPED_MANAGE
+  ),
+  validate(grantClientAccessSchema),
+  grantClientAccess
+);
+
+router.patch(
+  '/clients/:clientId/access/:userId',
+  authorizePermissions(
+    PERMISSION_KEYS.CLIENT_ACCESS_MANAGE,
+    PERMISSION_KEYS.CLIENT_SCOPED_MANAGE
+  ),
+  validate(updateClientAccessSchema),
+  updateClientAccessLevel
+);
+
+router.delete(
+  '/clients/:clientId/access/:userId',
+  authorizePermissions(
+    PERMISSION_KEYS.CLIENT_ACCESS_MANAGE,
+    PERMISSION_KEYS.CLIENT_SCOPED_MANAGE
+  ),
+  revokeClientAccess
+);
+
+router.get(
+  '/clients/:clientId/teams',
+  authorizePermissions(PERMISSION_KEYS.CLIENT_READ),
+  getClientTeams
+);
+
+router.post(
+  '/clients/:clientId/teams',
+  authorizePermissions(
+    PERMISSION_KEYS.CLIENT_TEAM_ASSIGN,
+    PERMISSION_KEYS.CLIENT_SCOPED_MANAGE
+  ),
+  validate(assignClientTeamSchema),
+  assignTeamToClient
+);
+
+router.delete(
+  '/clients/:clientId/teams/:teamId',
+  authorizePermissions(
+    PERMISSION_KEYS.CLIENT_TEAM_ASSIGN,
+    PERMISSION_KEYS.CLIENT_SCOPED_MANAGE
+  ),
+  removeTeamFromClient
 );
 
 router.get(
@@ -75,7 +206,10 @@ router.post(
 
 router.patch(
   '/clients/:clientId',
-  authorizePermissions(PERMISSION_KEYS.CLIENT_UPDATE),
+  authorizePermissions(
+    PERMISSION_KEYS.CLIENT_UPDATE,
+    PERMISSION_KEYS.CLIENT_SCOPED_EDIT
+  ),
   validate(updateClientSchema),
   updateClient
 );

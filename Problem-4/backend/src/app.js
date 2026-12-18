@@ -11,6 +11,10 @@ import clientRoutes from './routes/client.routes.js';
 import taskRoutes from './routes/task.routes.js';
 import healthRoutes from './routes/health.routes.js';
 import authRoutes from './routes/auth.routes.js';
+import orgRoutes from './routes/org.routes.js';
+import hierarchyRoutes from './routes/hierarchy.routes.js';
+import analyticsRoutes from './routes/analytics.routes.js';
+import graphRoutes from './routes/graph.routes.js';
 
 const app = express();
 const allowedOrigins = getAllowedOrigins();
@@ -72,11 +76,19 @@ app.use('/api/v1/health', healthRoutes);
 app.use('/api/v1/auth', authRoutes);
 app.use('/api/v1', clientRoutes);
 app.use('/api/v1', taskRoutes);
+app.use('/api/v1/hierarchy', hierarchyRoutes);
+app.use('/api/v1/analytics', analyticsRoutes);
+app.use('/api/v1/graph', graphRoutes);
+app.use('/api/v1', orgRoutes);
 
 app.use('/api/health', healthRoutes);
 app.use('/api/auth', authRoutes);
 app.use('/api', clientRoutes);
 app.use('/api', taskRoutes);
+app.use('/api/hierarchy', hierarchyRoutes);
+app.use('/api/analytics', analyticsRoutes);
+app.use('/api/graph', graphRoutes);
+app.use('/api', orgRoutes);
 
 app.get('/', (req, res) => {
   res.status(200).json({

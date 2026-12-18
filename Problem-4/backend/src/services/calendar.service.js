@@ -5,7 +5,16 @@ import {
   MEMBERSHIP_STATUSES,
   PERMISSION_KEYS,
   hasPermission,
+  CLIENT_ACCESS_LEVELS,
 } from '../config/permissions.js';
+import {
+  buildAccessibleClientsWhere,
+  resolveClientAccess,
+} from './clientPolicy.service.js';
+import {
+  buildAccessibleTasksWhere,
+  hydrateTaskTeamsMap,
+} from './taskAssignment.service.js';
 
 const CLIENT_FILTER_CAP = 50;
 const RELATION_LOOKUP_CHUNK_SIZE = 2000;
@@ -113,9 +122,13 @@ const hydrateTaskRelations = async (
     );
   }
 
-  if (lookupPromises.length > 0) {
-    await Promise.all(lookupPromises);
-  }
+  const [_, teamsMap] = await Promise.all([
+    lookupPromises.length > 0 ? Promise.all(lookupPromises) : Promise.resolve(),
+    hydrateTaskTeamsMap(
+      agencyId,
+      scalarTasks.map((t) => t.id)
+    ),
+  ]);
 
   return scalarTasks.map((task) => ({
     ...task,
@@ -123,46 +136,65 @@ const hydrateTaskRelations = async (
     users_tasks_assigned_to_agency_idTousers: task.assigned_to
       ? userMap.get(task.assigned_to.toString()) || null
       : null,
+    teams: teamsMap.get(task.id.toString()) || [],
   }));
 };
 
 const assertAuthorizedCalendarFilters = async (
   agencyId,
   actor,
-  { assigneeId, clientId }
+  { assigneeId, clientId, teamId }
 ) => {
   const isEmployee = actor?.role === ROLES.EMPLOYEE;
+
+  if (teamId) {
+    const team = await prisma.teams.findFirst({
+      where: {
+        id: BigInt(teamId),
+        agency_id: agencyId,
+      },
+      select: { id: true },
+    });
+    if (!team) {
+      throw createHttpError(404, 'Team not found');
+    }
+    if (isEmployee) {
+      const [memberRow, managerRow] = await Promise.all([
+        prisma.team_memberships.findFirst({
+          where: {
+            agency_id: agencyId,
+            team_id: BigInt(teamId),
+            user_id: actor.userId,
+            status: MEMBERSHIP_STATUSES.ACTIVE,
+          },
+          select: { id: true },
+        }),
+        prisma.team_managers.findFirst({
+          where: {
+            agency_id: agencyId,
+            team_id: BigInt(teamId),
+            user_id: actor.userId,
+          },
+          select: { id: true },
+        }),
+      ]);
+      if (!memberRow && !managerRow) {
+        throw createHttpError(
+          403,
+          'You can only filter calendar by teams you belong to'
+        );
+      }
+    }
+  }
 
   if (isEmployee) {
     if (assigneeId !== undefined && assigneeId !== actor.userId.toString()) {
       throw createHttpError(403, 'Employees can only view their own calendar');
     }
     if (clientId) {
-      const client = await prisma.clients.findFirst({
-        where: {
-          id: BigInt(clientId),
-          agency_id: agencyId,
-          archived_at: null,
-        },
-        select: { id: true },
+      await resolveClientAccess(agencyId, BigInt(clientId), actor, {
+        requiredLevel: CLIENT_ACCESS_LEVELS.VIEW,
       });
-      if (!client) {
-        throw createHttpError(404, 'Client not found');
-      }
-      const hasTask = await prisma.tasks.findFirst({
-        where: {
-          agency_id: agencyId,
-          client_id: BigInt(clientId),
-          assigned_to: actor.userId,
-        },
-        select: { id: true },
-      });
-      if (!hasTask) {
-        throw createHttpError(
-          403,
-          'You can only access clients with tasks assigned to you'
-        );
-      }
     }
     return;
   }
@@ -215,26 +247,35 @@ const assertAuthorizedCalendarFilters = async (
 const buildTaskFilterWhere = (
   agencyId,
   actor,
-  { assigneeId, clientId, priority, status, search }
+  { assigneeId, clientId, teamId, priority, status, search }
 ) => {
   const isEmployee = actor?.role === ROLES.EMPLOYEE;
   const where = {
-    agency_id: agencyId,
-    clients: {
-      archived_at: null,
-    },
+    ...buildAccessibleTasksWhere(agencyId, actor),
   };
 
-  if (isEmployee) {
+  if (!isEmployee) {
+    if (assigneeId === 'unassigned') {
+      where.assigned_to = null;
+    } else if (assigneeId) {
+      where.assigned_to = BigInt(assigneeId);
+    }
+  } else if (assigneeId === actor.userId?.toString()) {
     where.assigned_to = actor.userId;
-  } else if (assigneeId === 'unassigned') {
-    where.assigned_to = null;
-  } else if (assigneeId) {
-    where.assigned_to = BigInt(assigneeId);
   }
 
   if (clientId) {
     where.client_id = BigInt(clientId);
+  }
+
+  if (teamId) {
+    where.task_team_assignments = {
+      some: {
+        agency_id: agencyId,
+        team_id: BigInt(teamId),
+        status: 'ACTIVE',
+      },
+    };
   }
 
   if (priority) {
@@ -270,20 +311,7 @@ const getCalendarEvents = async (agencyId, actor, filters) => {
     },
   };
 
-  const clientFilterWhere = {
-    agency_id: agencyId,
-    archived_at: null,
-    ...(isEmployee
-      ? {
-          tasks: {
-            some: {
-              agency_id: agencyId,
-              assigned_to: actor.userId,
-            },
-          },
-        }
-      : {}),
-  };
+  const clientFilterWhere = buildAccessibleClientsWhere(agencyId, actor);
 
   const membershipWhere = isEmployee
     ? {
@@ -296,7 +324,7 @@ const getCalendarEvents = async (agencyId, actor, filters) => {
         status: MEMBERSHIP_STATUSES.ACTIVE,
       };
 
-  const [scalarTasks, filterClients, totalClients, filterMemberships] =
+  const [scalarTasks, filterClients, totalClients, filterMemberships, filterTeams] =
     await Promise.all([
       prisma.tasks.findMany({
         where,
@@ -335,6 +363,41 @@ const getCalendarEvents = async (agencyId, actor, filters) => {
           },
         },
         orderBy: [{ user_id: 'asc' }],
+      }),
+      prisma.teams.findMany({
+        where: {
+          agency_id: agencyId,
+          status: 'ACTIVE',
+          ...(isEmployee
+            ? {
+                OR: [
+                  {
+                    team_memberships: {
+                      some: {
+                        agency_id: agencyId,
+                        user_id: actor.userId,
+                        status: MEMBERSHIP_STATUSES.ACTIVE,
+                      },
+                    },
+                  },
+                  {
+                    team_managers: {
+                      some: {
+                        agency_id: agencyId,
+                        user_id: actor.userId,
+                      },
+                    },
+                  },
+                ],
+              }
+            : {}),
+        },
+        select: {
+          id: true,
+          name: true,
+          departments: { select: { id: true, name: true } },
+        },
+        orderBy: [{ name: 'asc' }, { id: 'asc' }],
       }),
     ]);
 
@@ -462,6 +525,16 @@ const getCalendarEvents = async (agencyId, actor, filters) => {
         name: m.users.name,
         role: m.role,
       })),
+      teams: filterTeams.map((t) => ({
+        id: t.id.toString(),
+        name: t.name,
+        department: t.departments
+          ? {
+              id: t.departments.id.toString(),
+              name: t.departments.name,
+            }
+          : null,
+      })),
     },
     permissions: {
       role: actor?.role,
@@ -525,10 +598,20 @@ const getUnscheduledTasks = async (agencyId, actor, filters = {}) => {
     prisma.tasks.count({ where }),
   ]);
 
+  const unschedTeamsMap = await hydrateTaskTeamsMap(
+    agencyId,
+    tasks.map((t) => t.id)
+  );
+
+  const hydratedTasks = tasks.map((t) => ({
+    ...t,
+    teams: unschedTeamsMap.get(t.id.toString()) || [],
+  }));
+
   const totalPages = Math.max(1, Math.ceil(total / limit));
 
   return {
-    tasks,
+    tasks: hydratedTasks,
     pagination: {
       total,
       page,

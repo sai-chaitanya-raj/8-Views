@@ -133,6 +133,13 @@ Container problem-4-frontend-1  Started
 - `GET /api/v1/clients/:clientId/overview` — Client dashboard statistics (`total`, `completed`, `pending`, `inProgress`, `overdue`, `completionPercentage`), upcoming deadlines, recent activity preview, and client metadata
 - `GET/POST/PATCH/DELETE /api/v1/clients/:clientId/notes` — Internal agency notes (`newest`/`oldest` sort, pagination, author ownership for `EMPLOYEE`, optimistic `X-Expected-Updated-At` `409` protection)
 - `GET /api/v1/clients/:clientId/activity` — Read-only transactional chronological timeline (`all`, `client`, `task`, `note` category filters + pagination)
+- `GET/POST/PATCH /api/v1/departments`, `PATCH /api/v1/departments/:departmentId/activate|deactivate` — Department management (`ADMIN` write/lifecycle; agency-scoped read; `EMPLOYEE` scoped to departments of their teams)
+- `GET/POST/PATCH /api/v1/teams`, `PATCH /api/v1/teams/:teamId/activate|deactivate` — Organizational teams under departments (`ADMIN`/`MANAGER` create/edit; `ADMIN` activate/deactivate; same-agency department move support)
+- `GET/POST/DELETE /api/v1/teams/:teamId/members`, `PATCH /api/v1/teams/:teamId/members/:userId/status`, `GET /api/v1/users/:userId/teams` — Many-to-many team memberships (`ACTIVE`, `INACTIVE`, `REMOVED` history preserved)
+- `POST/DELETE /api/v1/teams/:teamId/managers` — Multi-manager assignments for active `ADMIN`/`MANAGER` members without modifying agency role or creating reporting links
+- `GET /api/v1/hierarchy/tree`, `GET /api/v1/hierarchy/departments/:departmentId`, `GET /api/v1/hierarchy/teams/:teamId` — Agency-scoped unlimited-depth organization hierarchy tree, department/team hierarchy overlays, and filtering
+- `GET /api/v1/hierarchy/users/:userId`, `/manager`, `/reports`, `/ancestors`, `/chain`, `/descendants` — Employee reporting profile, direct reports pagination, and recursive CTE lineage traversal (`EMPLOYEE` restricted to own scope)
+- `POST/PATCH/DELETE /api/v1/hierarchy/users/:userId/manager`, `PATCH /api/v1/hierarchy/users/:userId/job-title`, `POST /api/v1/hierarchy/reassign-reports` — `ADMIN`-only cycle-safe reporting management, job-title metadata, and atomic direct-report subtree reassignment
 - `POST /api/v1/auth/forgot-password` & `POST /api/v1/auth/reset-password` — One-time hashed password reset + session revocation
 - `POST /api/v1/auth/verify-email` & `POST /api/v1/auth/resend-verification` — Email verification workflow
 
@@ -146,7 +153,18 @@ See [SECURITY_ARCHITECTURE.md](SECURITY_ARCHITECTURE.md) for the complete RBAC m
 - **Database:** `client_task_tracker`
 - **Network Exposure:** Internal only on Docker bridge network `app-network` (`db:5432` is not exposed publicly on the host).
 - **Persistent Volume:** Named volume `pgdata` mounted at `/var/lib/postgresql/data`.
-- **Automatic Initialization:** `backend/prisma/sql/001_init_schema.sql` (5 tables, composite FKs, base indexes) and `002_level2_indexes.sql` (`idx_clients_agency_active_created` partial index + `pg_trgm` GIN index `idx_clients_name_trgm`) execute automatically **only on first boot** when `pgdata` is empty.
+- **Fresh Database Initialization (Docker SQL Bootstrap Order):** When `pgdata` is empty on first container boot, PostgreSQL executes `backend/prisma/sql/*.sql` in lexical order:
+  1. `001_init_schema.sql` — Core tables (`agencies`, `users`, `clients`, `tasks`, `task_dependencies`), composite FKs, and base indexes
+  2. `002_level2_indexes.sql` — Client pagination partial index (`idx_clients_agency_active_created`) and `pg_trgm` GIN index (`idx_clients_name_trgm`)
+  3. `003_phase1_auth_security.sql` — Multi-role normalization, email verification columns, `agency_memberships`, `sessions`, `password_reset_tokens`, `email_verification_tokens`, and `security_events`
+  4. `004_tasks_priority_and_calendar_indexes.sql` — `tasks.priority`, `chk_tasks_priority`, and calendar partial indexes (`idx_tasks_agency_assignee_due`, `idx_tasks_agency_unscheduled`)
+  5. `005_client_notes.sql` — `client_notes` table, composite tenant FKs, non-empty check constraint, and index
+  6. `006_activity_logs.sql` — `activity_logs` table, `CASCADE`/`SET NULL` composite FKs, category check constraint, and composite indexes
+  7. `007_agency_membership_foundation.sql` — Enforces authoritative `agency_memberships` (`fk_memberships_user_agency`, `uq_membership_user`, `uq_membership_id_agency`) after backfilling and removes the duplicate `users.role` column
+  8. `008_departments_and_teams.sql` — Adds `departments`, `teams`, `team_memberships`, and `team_managers` with composite tenant FKs (`ON DELETE RESTRICT`) and unique constraints
+  9. `009_reporting_hierarchy.sql` — Adds self-referencing `agency_memberships.reports_to_membership_id` (`fk_memberships_reports_to`, `chk_memberships_no_self_report`), `job_title`, reporting indexes, and nullable `activity_logs.client_id` for `hierarchy` audit events
+- **SQL Bootstrap vs Prisma Migrations:** `backend/prisma/sql/` initializes **empty Docker volumes** via `/docker-entrypoint-initdb.d/`, while `backend/prisma/migrations/` (`0000`–`0009`) tracks incremental Prisma schema evolution (`_prisma_migrations`). Because Docker `/docker-entrypoint-initdb.d/` initializes schemas without populating `_prisma_migrations`, **`prisma migrate deploy` is intentionally not run automatically on backend startup**: running it blindly against an existing non-empty `pgdata` volume fails with Prisma `P3005`.
+- **Existing Database Volumes:** PostgreSQL ignores `/docker-entrypoint-initdb.d/` once `pgdata` already contains data. Existing volumes keep all stored data across restarts (`docker compose down` / `docker compose up --build -d`); to apply missed DDL without wiping data, run the additive idempotent `.sql` scripts (`004`–`009`) directly against the running `db` container via `psql` (or baseline `_prisma_migrations` explicitly before using `prisma migrate deploy`).
 
 ---
 
@@ -208,7 +226,7 @@ docker compose up --build -d
 
 ## 17. Run Automated Tests
 
-Automated backend Jest + Supertest suites (`tests/clients.test.js`, `tests/tasks.test.js`, `tests/kanban.test.js`, `tests/calendar.test.js`, `tests/client-workspace.test.js`, `tests/auth-isolation.test.js`, `tests/dependencies.test.js`, `tests/overdue.test.js`, `tests/refresh-session.test.js`, `tests/rbac.test.js`, `tests/rbac-unit.test.js`, `tests/rbac-edge-cases.test.js`, `tests/password-reset.test.js`, `tests/email-verification.test.js`, `tests/security-hardening.test.js`, `tests/validation.test.js`) run against PostgreSQL configured in `Problem-4/backend/.env`:
+Automated backend Jest + Supertest suites (including `tests/clients.test.js`, `tests/tasks.test.js`, `tests/kanban.test.js`, `tests/calendar.test.js`, `tests/client-workspace.test.js`, `tests/auth-isolation.test.js`, `tests/dependencies.test.js`, `tests/overdue.test.js`, `tests/refresh-session.test.js`, `tests/rbac.test.js`, `tests/rbac-unit.test.js`, `tests/rbac-edge-cases.test.js`, `tests/password-reset.test.js`, `tests/email-verification.test.js`, `tests/security-hardening.test.js`, `tests/validation.test.js`, `tests/membership-foundation.test.js`, `tests/departments-teams.test.js`, `tests/reporting-hierarchy.test.js`, `tests/client-access.test.js`, and `tests/task-assignment.test.js`) run against PostgreSQL configured in `Problem-4/backend/.env`:
 
 ```bash
 cd Problem-4/backend
@@ -236,6 +254,18 @@ npm run build
 
 ### Brevo Email Setup (Production)
 Set `EMAIL_PROVIDER=brevo`, `BREVO_API_KEY=<your-brevo-v3-api-key>`, `EMAIL_FROM_ADDRESS=<verified-sender>`, `EMAIL_FROM_NAME="Client Task Tracker"`, and `APP_BASE_URL=https://your-frontend-domain` in `.env`. In local development (`EMAIL_PROVIDER=console`), emails are logged with status and message IDs without exposing raw tokens.
+
+---
+
+## 17B. Phase 7 Analytics & Reporting Endpoints
+
+- `GET /api/v1/analytics/agency` (`ADMIN` only): agency KPIs (`activeClients`, `activeEmployees`, `activeDepartments`, `activeTeams`), deduplicated task totals, completion/overdue rates, status & priority distributions, and paginated overdue/due-soon task lists.
+- `GET /api/v1/analytics/performance`: role-scoped task performance metrics and distributions filterable by `start_date`, `end_date`, `due_soon_days`, `department_id`, `team_id`, `client_id`, `assigned_to`, `status`, and `priority`.
+- `GET /api/v1/analytics/departments` and `GET /api/v1/analytics/departments/:departmentId`: active department rollups separating team-assigned tasks from member-assigned tasks while deduplicating tasks assigned to multiple teams inside the same department (`multiDepartmentOverlapCount` tracks cross-department overlaps).
+- `GET /api/v1/analytics/teams` and `GET /api/v1/analytics/teams/:teamId`: active team analytics showing team managers, active members' individual responsibilities, and `unassignedIndividualCount` separately from team assignment totals.
+- `GET /api/v1/analytics/employees` and `GET /api/v1/analytics/employees/:userId`: assigned workload vs. `createdActivity.totalCreated` (blocked for `VIEWER`, self-only for `EMPLOYEE`, and managed-team/reporting-hierarchy-scoped for `MANAGER`).
+- `GET /api/v1/analytics/clients` and `GET /api/v1/analytics/clients/:clientId`: Phase 5 access-enforced client delivery analytics, upcoming deadlines, and overdue tasks.
+- `GET /api/v1/analytics/filters`: role-scoped dropdown options for analytics filtering.
 
 ---
 

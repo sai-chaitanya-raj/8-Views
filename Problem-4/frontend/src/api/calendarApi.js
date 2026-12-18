@@ -6,6 +6,7 @@ export function fetchCalendarEvents(filters = {}, { signal } = {}) {
   params.set('end', filters.end);
   if (filters.assigneeId) params.set('assigneeId', filters.assigneeId);
   if (filters.clientId) params.set('clientId', filters.clientId);
+  if (filters.teamId) params.set('teamId', filters.teamId);
   if (filters.priority) params.set('priority', filters.priority);
   if (filters.status) params.set('status', filters.status);
   if (filters.search?.trim()) params.set('search', filters.search.trim());
@@ -16,6 +17,7 @@ export function fetchUnscheduledTasks(filters = {}, { signal } = {}) {
   const params = new URLSearchParams();
   if (filters.assigneeId) params.set('assigneeId', filters.assigneeId);
   if (filters.clientId) params.set('clientId', filters.clientId);
+  if (filters.teamId) params.set('teamId', filters.teamId);
   if (filters.priority) params.set('priority', filters.priority);
   if (filters.status) params.set('status', filters.status);
   if (filters.search?.trim()) params.set('search', filters.search.trim());

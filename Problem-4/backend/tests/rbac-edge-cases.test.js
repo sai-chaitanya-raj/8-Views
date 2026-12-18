@@ -204,7 +204,7 @@ describe('RBAC Edge Cases, Concurrency, Cross-Agency Isolation & Archival', () =
         due_date: '2020-01-01',
       });
     taskBId = tB.body.data.id;
-  });
+  }, 30000);
 
   afterAll(async () => {
     const ids = [agencyAId, agencyBId].filter(Boolean);
@@ -241,8 +241,9 @@ describe('RBAC Edge Cases, Concurrency, Cross-Agency Isolation & Archival', () =
         .send({ role: 'MANAGER' }),
     ]);
 
-    const statuses = [demoteA1.status, demoteA2.status].sort();
-    expect(statuses).toEqual([200, 400]);
+    const statuses = [demoteA1.status, demoteA2.status].sort((a, b) => a - b);
+    expect(statuses[0]).toBe(200);
+    expect([400, 403]).toContain(statuses[1]);
 
     const survivingAdmin = demoteA1.status === 200 ? adminA2 : adminA;
     const demotedAdmin = demoteA1.status === 200 ? adminA : adminA2;

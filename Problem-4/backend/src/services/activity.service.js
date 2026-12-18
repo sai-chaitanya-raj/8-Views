@@ -1,38 +1,11 @@
 import prisma from '../lib/prisma.js';
-import { createHttpError } from '../utils/parseId.js';
-import { ROLES } from '../config/permissions.js';
+import { ROLES, CLIENT_ACCESS_LEVELS } from '../config/permissions.js';
+import { resolveClientAccess } from './clientPolicy.service.js';
 
 const assertActiveClientReadable = async (agencyId, clientId, actor = null) => {
-  const client = await prisma.clients.findFirst({
-    where: {
-      id: clientId,
-      agency_id: agencyId,
-      archived_at: null,
-    },
-    select: { id: true },
+  const { client } = await resolveClientAccess(agencyId, clientId, actor, {
+    requiredLevel: CLIENT_ACCESS_LEVELS.VIEW,
   });
-
-  if (!client) {
-    throw createHttpError(404, 'Client not found');
-  }
-
-  if (actor?.role === ROLES.EMPLOYEE) {
-    const assignedTask = await prisma.tasks.findFirst({
-      where: {
-        agency_id: agencyId,
-        client_id: clientId,
-        assigned_to: actor.userId,
-      },
-      select: { id: true },
-    });
-    if (!assignedTask) {
-      throw createHttpError(
-        403,
-        'You can only access clients with tasks assigned to you'
-      );
-    }
-  }
-
   return client;
 };
 
@@ -63,7 +36,7 @@ const recordActivity = async (
   tx,
   {
     agencyId,
-    clientId,
+    clientId = null,
     actor = null,
     action,
     category,
@@ -82,7 +55,7 @@ const recordActivity = async (
   return tx.activity_logs.create({
     data: {
       agency_id: agencyId,
-      client_id: clientId,
+      client_id: clientId ?? null,
       actor_id: actorId,
       actor_name: actorName,
       action,
@@ -106,7 +79,7 @@ const recordActivityBatch = async (tx, agencyId, actor, entries) => {
   await tx.activity_logs.createMany({
     data: entries.map((entry) => ({
       agency_id: agencyId,
-      client_id: entry.clientId,
+      client_id: entry.clientId ?? null,
       actor_id: actorId,
       actor_name: actorName,
       action: entry.action,
@@ -175,7 +148,11 @@ const listClientActivity = async (
           select: {
             id: true,
             name: true,
-            role: true,
+            agency_memberships: {
+              select: {
+                role: true,
+              },
+            },
           },
         },
       },

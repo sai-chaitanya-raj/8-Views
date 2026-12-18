@@ -2,7 +2,21 @@ import prisma from '../lib/prisma.js';
 import { createHttpError } from '../utils/parseId.js';
 import { findActiveClientOrThrow } from './client.service.js';
 import { recordActivity, recordActivityBatch } from './activity.service.js';
-import { ROLES, MEMBERSHIP_STATUSES } from '../config/permissions.js';
+import {
+  ROLES,
+  MEMBERSHIP_STATUSES,
+  CLIENT_ACCESS_LEVELS,
+} from '../config/permissions.js';
+import { resolveClientAccess } from './clientPolicy.service.js';
+import {
+  buildAccessibleTasksWhere,
+  canActorViewTask,
+  assertCanCreateOrMutateClientTasks,
+  assertCanManageIndividualAssignment,
+  hydrateTaskTeamsMap,
+  hydrateTaskUsersMap,
+  syncTaskTeamIdsInTx,
+} from './taskAssignment.service.js';
 
 const formatUserNamesMap = async (tx, agencyId, userIds) => {
   const validIds = userIds.filter(Boolean);
@@ -157,14 +171,67 @@ const mapTaskWithDependencies = (task) => {
   };
 };
 
-const getTasksByClient = async (agencyId, clientId, actor = null) => {
+const hydrateTaskCollection = async (agencyId, rawTasks, tx = prisma) => {
+  if (!rawTasks || rawTasks.length === 0) return [];
+  const taskIds = rawTasks.map((t) => t.id);
+  const userIds = [];
+  for (const t of rawTasks) {
+    if (t.assigned_to) userIds.push(t.assigned_to);
+    if (t.created_by) userIds.push(t.created_by);
+  }
+  const [teamsMap, usersMap] = await Promise.all([
+    hydrateTaskTeamsMap(agencyId, taskIds, tx),
+    hydrateTaskUsersMap(agencyId, userIds, tx),
+  ]);
+
+  return rawTasks.map((task) => {
+    const mapped = mapTaskWithDependencies(task);
+    return {
+      ...mapped,
+      assignee: mapped.assigned_to
+        ? usersMap.get(mapped.assigned_to.toString()) || null
+        : null,
+      creator: mapped.created_by
+        ? usersMap.get(mapped.created_by.toString()) || null
+        : null,
+      teams: teamsMap.get(mapped.id.toString()) || [],
+    };
+  });
+};
+
+const getTasksByClient = async (
+  agencyId,
+  clientId,
+  actor = null,
+  filters = {}
+) => {
   await findActiveClientOrThrow(agencyId, clientId, actor);
 
+  const isEmployee = actor?.role === ROLES.EMPLOYEE;
   const where = {
-    agency_id: agencyId,
+    ...buildAccessibleTasksWhere(agencyId, actor),
     client_id: clientId,
-    ...(actor?.role === ROLES.EMPLOYEE ? { assigned_to: actor.userId } : {}),
   };
+
+  if (!isEmployee) {
+    if (filters.assigned_to === 'unassigned') {
+      where.assigned_to = null;
+    } else if (filters.assigned_to) {
+      where.assigned_to = BigInt(filters.assigned_to);
+    }
+  } else if (filters.assigned_to === actor.userId?.toString()) {
+    where.assigned_to = actor.userId;
+  }
+
+  if (filters.team_id) {
+    where.task_team_assignments = {
+      some: {
+        agency_id: agencyId,
+        team_id: BigInt(filters.team_id),
+        status: 'ACTIVE',
+      },
+    };
+  }
 
   const tasks = await prisma.tasks.findMany({
     where,
@@ -185,7 +252,168 @@ const getTasksByClient = async (agencyId, clientId, actor = null) => {
     orderBy: [{ due_date: 'asc' }, { created_at: 'desc' }, { id: 'desc' }],
   });
 
-  return tasks.map(mapTaskWithDependencies);
+  return hydrateTaskCollection(agencyId, tasks);
+};
+
+const listTasks = async (agencyId, actor = null, filters = {}) => {
+  const {
+    search,
+    status,
+    priority,
+    assigned_to: assignedTo,
+    client_id: clientId,
+    team_id: teamId,
+    page = 1,
+    limit = 20,
+  } = filters;
+
+  const isEmployee = actor?.role === ROLES.EMPLOYEE;
+  if (clientId) {
+    await resolveClientAccess(agencyId, BigInt(clientId), actor, {
+      requiredLevel: CLIENT_ACCESS_LEVELS.VIEW,
+    });
+  }
+
+  const where = {
+    ...buildAccessibleTasksWhere(agencyId, actor),
+  };
+
+  if (clientId) {
+    where.client_id = BigInt(clientId);
+  }
+
+  if (!isEmployee) {
+    if (assignedTo === 'unassigned') {
+      where.assigned_to = null;
+    } else if (assignedTo) {
+      where.assigned_to = BigInt(assignedTo);
+    }
+  } else if (assignedTo === actor.userId?.toString()) {
+    where.assigned_to = actor.userId;
+  }
+
+  if (teamId) {
+    where.task_team_assignments = {
+      some: {
+        agency_id: agencyId,
+        team_id: BigInt(teamId),
+        status: 'ACTIVE',
+      },
+    };
+  }
+
+  if (status) where.status = status;
+  if (priority) where.priority = priority;
+  if (search) {
+    where.title = {
+      contains: search,
+      mode: 'insensitive',
+    };
+  }
+
+  const skip = (page - 1) * limit;
+
+  const [rawTasks, total] = await Promise.all([
+    prisma.tasks.findMany({
+      where,
+      include: {
+        clients: {
+          select: {
+            id: true,
+            name: true,
+            status: true,
+          },
+        },
+        task_dependencies_task_dependencies_task_id_agency_idTotasks: {
+          include: {
+            tasks_task_dependencies_depends_on_task_id_agency_idTotasks: {
+              select: {
+                id: true,
+                title: true,
+                status: true,
+                due_date: true,
+              },
+            },
+          },
+        },
+      },
+      orderBy: [
+        { due_date: { sort: 'asc', nulls: 'last' } },
+        { created_at: 'desc' },
+        { id: 'desc' },
+      ],
+      skip,
+      take: limit,
+    }),
+    prisma.tasks.count({ where }),
+  ]);
+
+  const tasks = await hydrateTaskCollection(agencyId, rawTasks);
+  const totalPages = Math.max(1, Math.ceil(total / limit));
+
+  return {
+    tasks,
+    pagination: {
+      total,
+      page,
+      limit,
+      totalPages,
+      hasNext: page < totalPages,
+      hasPrev: page > 1,
+    },
+  };
+};
+
+const getTaskById = async (agencyId, taskId, actor = null) => {
+  const task = await prisma.tasks.findFirst({
+    where: {
+      id: taskId,
+      agency_id: agencyId,
+    },
+    include: {
+      clients: {
+        select: {
+          id: true,
+          name: true,
+          status: true,
+          archived_at: true,
+        },
+      },
+      task_dependencies_task_dependencies_task_id_agency_idTotasks: {
+        include: {
+          tasks_task_dependencies_depends_on_task_id_agency_idTotasks: {
+            select: {
+              id: true,
+              title: true,
+              status: true,
+              due_date: true,
+            },
+          },
+        },
+      },
+    },
+  });
+
+  if (!task || task.clients?.archived_at) {
+    throw createHttpError(404, 'Task not found');
+  }
+
+  const allowed = await canActorViewTask(agencyId, task, actor);
+  if (!allowed) {
+    throw createHttpError(403, 'You do not have access to this task');
+  }
+
+  const [hydrated] = await hydrateTaskCollection(agencyId, [task]);
+  return {
+    ...hydrated,
+    client: task.clients
+      ? {
+          id: task.clients.id,
+          name: task.clients.name,
+          status: task.clients.status,
+        }
+      : null,
+  };
 };
 
 const createTask = async (
@@ -195,7 +423,11 @@ const createTask = async (
   createdBy,
   actor = null
 ) => {
-  await findActiveClientOrThrow(agencyId, clientId);
+  const teamIds = Array.isArray(taskData.team_ids) ? taskData.team_ids : [];
+  await assertCanCreateOrMutateClientTasks(agencyId, clientId, actor, {
+    teamIds,
+  });
+
   const [creatorId, assigneeId] = await Promise.all([
     resolveCreatorId(agencyId, createdBy),
     resolveAssigneeId(agencyId, taskData.assigned_to),
@@ -204,6 +436,23 @@ const createTask = async (
   const effectiveActor = actor || (creatorId ? { userId: creatorId } : null);
 
   return prisma.$transaction(async (tx) => {
+    if (
+      (assigneeId !== undefined && assigneeId !== null) ||
+      actor?.role === ROLES.EMPLOYEE
+    ) {
+      await assertCanManageIndividualAssignment(
+        agencyId,
+        clientId,
+        null,
+        assigneeId ?? null,
+        actor,
+        {
+          tx,
+          pendingTeamIds: teamIds,
+        }
+      );
+    }
+
     const created = await tx.tasks.create({
       data: {
         agency_id: agencyId,
@@ -262,7 +511,20 @@ const createTask = async (
 
     await recordActivityBatch(tx, agencyId, effectiveActor, [activityEntry]);
 
-    return { ...created, dependencies: [] };
+    if (teamIds.length > 0) {
+      await syncTaskTeamIdsInTx(tx, {
+        agencyId,
+        taskId: created.id,
+        clientId,
+        taskTitle: created.title,
+        desiredTeamIds: teamIds,
+        actor: effectiveActor,
+        isCreate: true,
+      });
+    }
+
+    const [hydrated] = await hydrateTaskCollection(agencyId, [created], tx);
+    return { ...hydrated, dependencies: [] };
   });
 };
 
@@ -289,16 +551,32 @@ const updateTask = async (
       requireActiveClient: true,
     });
 
+    if (actor?.role === ROLES.VIEWER) {
+      throw createHttpError(403, 'Viewers cannot modify tasks');
+    }
+
     if (actor?.role === ROLES.EMPLOYEE) {
-      if (existingTask.assigned_to !== actor.userId) {
-        throw createHttpError(403, 'You can only update tasks assigned to you');
-      }
-      const disallowedFields = Object.keys(taskData).filter(
+      const nonStatusFields = Object.keys(taskData).filter(
         (field) => field !== 'status'
       );
-      if (disallowedFields.length > 0) {
-        throw createHttpError(403, 'Employees can only update task status');
+      if (nonStatusFields.length === 0) {
+        if (existingTask.assigned_to !== actor.userId) {
+          throw createHttpError(403, 'You can only update tasks assigned to you');
+        }
+      } else {
+        const onlyAssignmentFields = nonStatusFields.every(
+          (field) => field === 'assigned_to' || field === 'team_ids'
+        );
+        if (!onlyAssignmentFields) {
+          throw createHttpError(403, 'Employees can only update task status');
+        }
       }
+    } else if (actor) {
+      await resolveClientAccess(agencyId, existingTask.client_id, actor, {
+        tx,
+        requiredLevel: CLIENT_ACCESS_LEVELS.EDIT,
+        archivedAsBadRequest: true,
+      });
     }
 
     if (
@@ -313,6 +591,22 @@ const updateTask = async (
 
     if (taskData.status !== undefined) {
       await assertPrerequisitesDone(agencyId, taskId, taskData.status, tx);
+    }
+
+    if (taskData.assigned_to !== undefined) {
+      await assertCanManageIndividualAssignment(
+        agencyId,
+        existingTask.client_id,
+        taskId,
+        taskData.assigned_to,
+        actor,
+        {
+          tx,
+          pendingTeamIds: Array.isArray(taskData.team_ids)
+            ? taskData.team_ids
+            : null,
+        }
+      );
     }
 
     const assigneeId = await resolveAssigneeId(
@@ -371,16 +665,25 @@ const updateTask = async (
       const prevName = prevAssigneeStr ? nameMap.get(prevAssigneeStr) || 'User' : null;
       const nextName = nextAssigneeStr ? nameMap.get(nextAssigneeStr) || 'User' : 'Unassigned';
       const isInitialAssign = prevAssigneeStr === null && nextAssigneeStr !== null;
+      const isUnassign = prevAssigneeStr !== null && nextAssigneeStr === null;
+
+      let action = 'TASK_REASSIGNED';
+      let description = `Reassigned task "${updated.title}" from ${prevName || 'Unassigned'} to ${nextName}`;
+      if (isInitialAssign) {
+        action = 'TASK_ASSIGNED';
+        description = `Assigned task "${updated.title}" to ${nextName}`;
+      } else if (isUnassign) {
+        action = 'TASK_UNASSIGNED';
+        description = `Removed assignee ${prevName || 'User'} from task "${updated.title}"`;
+      }
 
       activityEntries.push({
         clientId: updated.client_id,
-        action: isInitialAssign ? 'TASK_ASSIGNED' : 'TASK_REASSIGNED',
+        action,
         category: 'task',
         entityType: 'task',
         entityId: updated.id,
-        description: isInitialAssign
-          ? `Assigned task "${updated.title}" to ${nextName}`
-          : `Reassigned task "${updated.title}" from ${prevName || 'Unassigned'} to ${nextName}`,
+        description,
         metadata: {
           taskTitle: updated.title,
           previousAssignee: prevName || 'Unassigned',
@@ -472,8 +775,36 @@ const updateTask = async (
 
     await recordActivityBatch(tx, agencyId, actor, activityEntries);
 
-    return mapTaskWithDependencies(updated);
+    if (Array.isArray(taskData.team_ids)) {
+      await syncTaskTeamIdsInTx(tx, {
+        agencyId,
+        taskId,
+        clientId: updated.client_id,
+        taskTitle: updated.title,
+        desiredTeamIds: taskData.team_ids,
+        actor,
+      });
+    }
+
+    const [hydrated] = await hydrateTaskCollection(agencyId, [updated], tx);
+    return hydrated;
   });
+};
+
+const assignIndividualTask = async (
+  agencyId,
+  taskId,
+  assignedTo,
+  actor = null,
+  expectedUpdatedAt = null
+) => {
+  return updateTask(
+    agencyId,
+    taskId,
+    { assigned_to: assignedTo },
+    actor,
+    expectedUpdatedAt
+  );
 };
 
 const updateTaskStatus = async (
@@ -565,7 +896,8 @@ const updateTaskStatus = async (
       });
     }
 
-    return mapTaskWithDependencies(updated);
+    const [hydrated] = await hydrateTaskCollection(agencyId, [updated], tx);
+    return hydrated;
   });
 };
 
@@ -577,11 +909,14 @@ const getTaskDependencies = async (
 ) => {
   const task = await findTaskOrThrow(agencyId, taskId, { tx });
 
-  if (actor?.role === ROLES.EMPLOYEE && task.assigned_to !== actor.userId) {
-    throw createHttpError(
-      403,
-      'You can only view dependencies of tasks assigned to you'
-    );
+  if (actor?.role === ROLES.EMPLOYEE) {
+    const allowed = await canActorViewTask(agencyId, task, actor, tx);
+    if (!allowed) {
+      throw createHttpError(
+        403,
+        'You can only view dependencies of tasks you have access to'
+      );
+    }
   }
 
   const rows = await tx.task_dependencies.findMany({
@@ -771,22 +1106,41 @@ const removeTaskDependency = async (
   });
 };
 
-const getOverdueTasks = async (agencyId, actor = null) => {
+const getOverdueTasks = async (agencyId, actor = null, filters = {}) => {
   const now = new Date();
   const todayUtc = new Date(
     Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate())
   );
 
-  const overdueTasks = await prisma.tasks.findMany({
-    where: {
-      agency_id: agencyId,
-      status: { not: 'done' },
-      due_date: { lt: todayUtc },
-      ...(actor?.role === ROLES.EMPLOYEE ? { assigned_to: actor.userId } : {}),
-      clients: {
-        archived_at: null,
+  const isEmployee = actor?.role === ROLES.EMPLOYEE;
+  const where = {
+    ...buildAccessibleTasksWhere(agencyId, actor),
+    status: { not: 'done' },
+    due_date: { lt: todayUtc },
+  };
+
+  if (!isEmployee) {
+    if (filters.assigned_to === 'unassigned') {
+      where.assigned_to = null;
+    } else if (filters.assigned_to) {
+      where.assigned_to = BigInt(filters.assigned_to);
+    }
+  } else if (filters.assigned_to === actor.userId?.toString()) {
+    where.assigned_to = actor.userId;
+  }
+
+  if (filters.team_id) {
+    where.task_team_assignments = {
+      some: {
+        agency_id: agencyId,
+        team_id: BigInt(filters.team_id),
+        status: 'ACTIVE',
       },
-    },
+    };
+  }
+
+  const overdueTasks = await prisma.tasks.findMany({
+    where,
     include: {
       clients: {
         select: {
@@ -799,6 +1153,17 @@ const getOverdueTasks = async (agencyId, actor = null) => {
     orderBy: [{ due_date: 'asc' }, { id: 'asc' }],
   });
 
+  const [teamsMap, usersMap] = await Promise.all([
+    hydrateTaskTeamsMap(
+      agencyId,
+      overdueTasks.map((t) => t.id)
+    ),
+    hydrateTaskUsersMap(
+      agencyId,
+      overdueTasks.map((t) => t.assigned_to).filter(Boolean)
+    ),
+  ]);
+
   return overdueTasks.map(({ clients, ...task }) => {
     const dueMs = task.due_date.getTime();
     const daysOverdue = Math.max(
@@ -809,15 +1174,22 @@ const getOverdueTasks = async (agencyId, actor = null) => {
       ...task,
       daysOverdue,
       client: clients,
+      assignee: task.assigned_to
+        ? usersMap.get(task.assigned_to.toString()) || null
+        : null,
+      teams: teamsMap.get(task.id.toString()) || [],
     };
   });
 };
 
 export {
   getTasksByClient,
+  listTasks,
+  getTaskById,
   createTask,
   updateTask,
   updateTaskStatus,
+  assignIndividualTask,
   findTaskOrThrow,
   getTaskDependencies,
   addTaskDependency,

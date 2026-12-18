@@ -14,25 +14,37 @@ model agencies {
   users              users[]
   agency_memberships agency_memberships[]
   activity_logs      activity_logs[]
+  departments        departments[]
+  teams              teams[]
+  team_memberships        team_memberships[]
+  team_managers           team_managers[]
+  client_memberships      client_memberships[]
+  client_team_memberships client_team_memberships[]
+  task_team_assignments   task_team_assignments[]
 }
 
 model clients {
-  id          BigInt    @id @default(autoincrement())
-  agency_id   BigInt
-  name        String    @db.VarChar(150)
-  email       String?   @db.VarChar(255)
-  phone       String?   @db.VarChar(20)
-  status      String    @default("active") @db.VarChar(20)
-  archived_at DateTime? @db.Timestamptz(6)
-  created_at  DateTime  @default(now()) @db.Timestamptz(6)
-  updated_at  DateTime  @default(now()) @db.Timestamptz(6)
-  agencies      agencies        @relation(fields: [agency_id], references: [id], onUpdate: NoAction, map: "fk_clients_agency")
-  tasks         tasks[]
-  client_notes  client_notes[]
-  activity_logs activity_logs[]
+  id                      BigInt                    @id @default(autoincrement())
+  agency_id               BigInt
+  owner_user_id           BigInt?
+  name                    String                    @db.VarChar(150)
+  email                   String?                   @db.VarChar(255)
+  phone                   String?                   @db.VarChar(20)
+  status                  String                    @default("active") @db.VarChar(20)
+  archived_at             DateTime?                 @db.Timestamptz(6)
+  created_at              DateTime                  @default(now()) @db.Timestamptz(6)
+  updated_at              DateTime                  @default(now()) @db.Timestamptz(6)
+  agencies                agencies                  @relation(fields: [agency_id], references: [id], onUpdate: NoAction, map: "fk_clients_agency")
+  owner                   users?                    @relation("ClientOwner", fields: [owner_user_id, agency_id], references: [id, agency_id], onDelete: Restrict, onUpdate: NoAction, map: "fk_clients_owner_user")
+  tasks                   tasks[]
+  client_notes            client_notes[]
+  activity_logs           activity_logs[]
+  client_memberships      client_memberships[]
+  client_team_memberships client_team_memberships[]
 
   @@unique([id, agency_id], map: "uq_clients_id_agency")
   @@index([agency_id, status], map: "idx_clients_agency_status")
+  @@index([agency_id, owner_user_id], map: "idx_clients_agency_owner")
 }
 
 model task_dependencies {
@@ -60,9 +72,10 @@ model tasks {
   priority                                                                String              @default("medium") @db.VarChar(20)
   created_at                                                              DateTime            @default(now()) @db.Timestamptz(6)
   updated_at                                                              DateTime            @default(now()) @db.Timestamptz(6)
-  task_dependencies_task_dependencies_depends_on_task_id_agency_idTotasks task_dependencies[] @relation("task_dependencies_depends_on_task_id_agency_idTotasks")
-  task_dependencies_task_dependencies_task_id_agency_idTotasks            task_dependencies[] @relation("task_dependencies_task_id_agency_idTotasks")
-  users_tasks_assigned_to_agency_idTousers                                users?              @relation("tasks_assigned_to_agency_idTousers", fields: [assigned_to, agency_id], references: [id, agency_id], onUpdate: NoAction, map: "fk_tasks_assigned_user")
+  task_dependencies_task_dependencies_depends_on_task_id_agency_idTotasks task_dependencies[]     @relation("task_dependencies_depends_on_task_id_agency_idTotasks")
+  task_dependencies_task_dependencies_task_id_agency_idTotasks            task_dependencies[]     @relation("task_dependencies_task_id_agency_idTotasks")
+  task_team_assignments                                                   task_team_assignments[]
+  users_tasks_assigned_to_agency_idTousers                                users?                  @relation("tasks_assigned_to_agency_idTousers", fields: [assigned_to, agency_id], references: [id, agency_id], onUpdate: NoAction, map: "fk_tasks_assigned_user")
   clients                                                                 clients             @relation(fields: [client_id, agency_id], references: [id, agency_id], onUpdate: NoAction, map: "fk_tasks_client")
   users_tasks_created_by_agency_idTousers                                 users               @relation("tasks_created_by_agency_idTousers", fields: [created_by, agency_id], references: [id, agency_id], onUpdate: NoAction, map: "fk_tasks_created_user")
 
@@ -79,7 +92,6 @@ model users {
   name                                     String                      @db.VarChar(150)
   email                                    String                      @db.VarChar(255)
   password_hash                            String
-  role                                     String                      @default("EMPLOYEE") @db.VarChar(20)
   email_verified                           Boolean                     @default(false)
   email_verified_at                        DateTime?                   @db.Timestamptz(6)
   created_at                               DateTime                    @default(now()) @db.Timestamptz(6)
@@ -87,12 +99,17 @@ model users {
   tasks_tasks_assigned_to_agency_idTousers tasks[]                     @relation("tasks_assigned_to_agency_idTousers")
   tasks_tasks_created_by_agency_idTousers  tasks[]                     @relation("tasks_created_by_agency_idTousers")
   agencies                                 agencies                    @relation(fields: [agency_id], references: [id], onUpdate: NoAction, map: "fk_users_agency")
-  agency_memberships                       agency_memberships[]
+  agency_memberships                       agency_memberships?
   sessions                                 sessions[]
   password_reset_tokens                    password_reset_tokens[]
   email_verification_tokens                email_verification_tokens[]
   client_notes                             client_notes[]
   activity_logs                            activity_logs[]
+  team_memberships                         team_memberships[]
+  team_managers                            team_managers[]
+  owned_clients                            clients[]                   @relation("ClientOwner")
+  client_memberships                       client_memberships[]
+  task_team_assignments_assigned_by        task_team_assignments[]     @relation("TaskTeamAssignedBy")
 
   @@unique([agency_id, email], map: "uq_users_agency_email")
   @@unique([id, agency_id], map: "uq_users_id_agency")
@@ -100,18 +117,25 @@ model users {
 }
 
 model agency_memberships {
-  id         BigInt   @id @default(autoincrement())
-  user_id    BigInt
-  agency_id  BigInt
-  role       String   @default("EMPLOYEE") @db.VarChar(20)
-  status     String   @default("ACTIVE") @db.VarChar(20)
-  created_at DateTime @default(now()) @db.Timestamptz(6)
-  updated_at DateTime @default(now()) @db.Timestamptz(6)
-  agencies   agencies @relation(fields: [agency_id], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "fk_memberships_agency")
-  users      users    @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "fk_memberships_user")
+  id                       BigInt               @id @default(autoincrement())
+  user_id                  BigInt               @unique(map: "uq_membership_user")
+  agency_id                BigInt
+  role                     String               @default("EMPLOYEE") @db.VarChar(20)
+  status                   String               @default("ACTIVE") @db.VarChar(20)
+  reports_to_membership_id BigInt?
+  job_title                String?              @db.VarChar(150)
+  created_at               DateTime             @default(now()) @db.Timestamptz(6)
+  updated_at               DateTime             @default(now()) @db.Timestamptz(6)
+  agencies                 agencies             @relation(fields: [agency_id], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "fk_memberships_agency")
+  users                    users                @relation(fields: [user_id, agency_id], references: [id, agency_id], onDelete: Cascade, onUpdate: NoAction, map: "fk_memberships_user_agency")
+  reports_to               agency_memberships?  @relation("MembershipReporting", fields: [reports_to_membership_id, agency_id], references: [id, agency_id], onDelete: Restrict, onUpdate: NoAction, map: "fk_memberships_reports_to")
+  direct_reports           agency_memberships[] @relation("MembershipReporting")
 
+  @@unique([id, agency_id], map: "uq_membership_id_agency")
   @@unique([user_id, agency_id], map: "uq_membership_user_agency")
   @@index([agency_id, status], map: "idx_memberships_agency_status")
+  @@index([agency_id, reports_to_membership_id], map: "idx_memberships_agency_reports_to")
+  @@index([agency_id, job_title], map: "idx_memberships_agency_job_title")
   @@index([user_id], map: "idx_memberships_user")
 }
 
@@ -193,7 +217,7 @@ model client_notes {
 model activity_logs {
   id          BigInt   @id @default(autoincrement())
   agency_id   BigInt
-  client_id   BigInt
+  client_id   BigInt?
   actor_id    BigInt?
   actor_name  String?  @db.VarChar(150)
   action      String   @db.VarChar(64)
@@ -204,9 +228,141 @@ model activity_logs {
   metadata    Json?
   created_at  DateTime @default(now()) @db.Timestamptz(6)
   agencies    agencies @relation(fields: [agency_id], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "fk_activity_logs_agency")
-  clients     clients  @relation(fields: [client_id, agency_id], references: [id, agency_id], onDelete: Cascade, onUpdate: NoAction, map: "fk_activity_logs_client")
+  clients     clients? @relation(fields: [client_id, agency_id], references: [id, agency_id], onDelete: Cascade, onUpdate: NoAction, map: "fk_activity_logs_client")
   users       users?   @relation(fields: [actor_id, agency_id], references: [id, agency_id], onUpdate: NoAction, map: "fk_activity_logs_actor")
 
   @@index([agency_id, client_id, created_at(sort: Desc), id(sort: Desc)], map: "idx_activity_logs_agency_client_created")
   @@index([agency_id, client_id, category, created_at(sort: Desc), id(sort: Desc)], map: "idx_activity_logs_agency_client_category_created")
+  @@index([agency_id, category, created_at(sort: Desc), id(sort: Desc)], map: "idx_activity_logs_agency_category_created")
+}
+
+model departments {
+  id          BigInt   @id @default(autoincrement())
+  agency_id   BigInt
+  name        String   @db.VarChar(150)
+  description String?
+  status      String   @default("ACTIVE") @db.VarChar(20)
+  created_at  DateTime @default(now()) @db.Timestamptz(6)
+  updated_at  DateTime @default(now()) @db.Timestamptz(6)
+  agencies    agencies @relation(fields: [agency_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "fk_departments_agency")
+  teams       teams[]
+
+  @@unique([id, agency_id], map: "uq_departments_id_agency")
+  @@unique([agency_id, name], map: "uq_departments_agency_name")
+  @@index([agency_id, status], map: "idx_departments_agency_status")
+}
+
+model teams {
+  id               BigInt             @id @default(autoincrement())
+  agency_id        BigInt
+  department_id    BigInt
+  name             String             @db.VarChar(150)
+  description      String?
+  status           String             @default("ACTIVE") @db.VarChar(20)
+  created_at       DateTime           @default(now()) @db.Timestamptz(6)
+  updated_at       DateTime           @default(now()) @db.Timestamptz(6)
+  agencies         agencies           @relation(fields: [agency_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "fk_teams_agency")
+  departments      departments        @relation(fields: [department_id, agency_id], references: [id, agency_id], onDelete: Restrict, onUpdate: NoAction, map: "fk_teams_department")
+  team_memberships        team_memberships[]
+  team_managers           team_managers[]
+  client_team_memberships client_team_memberships[]
+  task_team_assignments   task_team_assignments[]
+
+  @@unique([id, agency_id], map: "uq_teams_id_agency")
+  @@unique([department_id, name], map: "uq_teams_dept_name")
+  @@index([agency_id, department_id], map: "idx_teams_agency_department")
+  @@index([agency_id, status], map: "idx_teams_agency_status")
+}
+
+model team_memberships {
+  id         BigInt    @id @default(autoincrement())
+  agency_id  BigInt
+  team_id    BigInt
+  user_id    BigInt
+  status     String    @default("ACTIVE") @db.VarChar(20)
+  joined_at  DateTime  @default(now()) @db.Timestamptz(6)
+  removed_at DateTime? @db.Timestamptz(6)
+  created_at DateTime  @default(now()) @db.Timestamptz(6)
+  updated_at DateTime  @default(now()) @db.Timestamptz(6)
+  agencies   agencies  @relation(fields: [agency_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "fk_team_memberships_agency")
+  teams      teams     @relation(fields: [team_id, agency_id], references: [id, agency_id], onDelete: Restrict, onUpdate: NoAction, map: "fk_team_memberships_team")
+  users      users     @relation(fields: [user_id, agency_id], references: [id, agency_id], onDelete: Restrict, onUpdate: NoAction, map: "fk_team_memberships_user")
+
+  @@unique([team_id, user_id], map: "uq_team_memberships_team_user")
+  @@index([agency_id, team_id, status], map: "idx_team_memberships_agency_team")
+  @@index([agency_id, user_id, status], map: "idx_team_memberships_agency_user")
+}
+
+model team_managers {
+  id          BigInt   @id @default(autoincrement())
+  agency_id   BigInt
+  team_id     BigInt
+  user_id     BigInt
+  assigned_at DateTime @default(now()) @db.Timestamptz(6)
+  created_at  DateTime @default(now()) @db.Timestamptz(6)
+  agencies    agencies @relation(fields: [agency_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "fk_team_managers_agency")
+  teams       teams    @relation(fields: [team_id, agency_id], references: [id, agency_id], onDelete: Restrict, onUpdate: NoAction, map: "fk_team_managers_team")
+  users       users    @relation(fields: [user_id, agency_id], references: [id, agency_id], onDelete: Restrict, onUpdate: NoAction, map: "fk_team_managers_user")
+
+  @@unique([team_id, user_id], map: "uq_team_managers_team_user")
+  @@index([agency_id, team_id], map: "idx_team_managers_agency_team")
+  @@index([agency_id, user_id], map: "idx_team_managers_agency_user")
+}
+
+model client_memberships {
+  id           BigInt    @id @default(autoincrement())
+  agency_id    BigInt
+  client_id    BigInt
+  user_id      BigInt
+  access_level String    @default("VIEW") @db.VarChar(20)
+  status       String    @default("ACTIVE") @db.VarChar(20)
+  revoked_at   DateTime? @db.Timestamptz(6)
+  created_at   DateTime  @default(now()) @db.Timestamptz(6)
+  updated_at   DateTime  @default(now()) @db.Timestamptz(6)
+  agencies     agencies  @relation(fields: [agency_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "fk_client_memberships_agency")
+  clients      clients   @relation(fields: [client_id, agency_id], references: [id, agency_id], onDelete: Restrict, onUpdate: NoAction, map: "fk_client_memberships_client")
+  users        users     @relation(fields: [user_id, agency_id], references: [id, agency_id], onDelete: Restrict, onUpdate: NoAction, map: "fk_client_memberships_user")
+
+  @@unique([client_id, user_id], map: "uq_client_memberships_client_user")
+  @@index([agency_id, client_id, status], map: "idx_client_memberships_agency_client_status")
+  @@index([agency_id, user_id, status], map: "idx_client_memberships_agency_user_status")
+}
+
+model client_team_memberships {
+  id         BigInt    @id @default(autoincrement())
+  agency_id  BigInt
+  client_id  BigInt
+  team_id    BigInt
+  status     String    @default("ACTIVE") @db.VarChar(20)
+  removed_at DateTime? @db.Timestamptz(6)
+  created_at DateTime  @default(now()) @db.Timestamptz(6)
+  updated_at DateTime  @default(now()) @db.Timestamptz(6)
+  agencies   agencies  @relation(fields: [agency_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "fk_client_team_memberships_agency")
+  clients    clients   @relation(fields: [client_id, agency_id], references: [id, agency_id], onDelete: Restrict, onUpdate: NoAction, map: "fk_client_team_memberships_client")
+  teams      teams     @relation(fields: [team_id, agency_id], references: [id, agency_id], onDelete: Restrict, onUpdate: NoAction, map: "fk_client_team_memberships_team")
+
+  @@unique([client_id, team_id], map: "uq_client_team_memberships_client_team")
+  @@index([agency_id, client_id, status], map: "idx_client_team_agency_client")
+  @@index([agency_id, team_id, status], map: "idx_client_team_agency_team")
+}
+
+model task_team_assignments {
+  id           BigInt    @id @default(autoincrement())
+  agency_id    BigInt
+  task_id      BigInt
+  team_id      BigInt
+  assigned_by  BigInt?
+  status       String    @default("ACTIVE") @db.VarChar(20)
+  assigned_at  DateTime  @default(now()) @db.Timestamptz(6)
+  removed_at   DateTime? @db.Timestamptz(6)
+  created_at   DateTime  @default(now()) @db.Timestamptz(6)
+  updated_at   DateTime  @default(now()) @db.Timestamptz(6)
+  agencies     agencies  @relation(fields: [agency_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "fk_task_teams_agency")
+  tasks        tasks     @relation(fields: [task_id, agency_id], references: [id, agency_id], onDelete: Cascade, onUpdate: NoAction, map: "fk_task_teams_task")
+  teams        teams     @relation(fields: [team_id, agency_id], references: [id, agency_id], onDelete: Restrict, onUpdate: NoAction, map: "fk_task_teams_team")
+  assignedUser users?    @relation("TaskTeamAssignedBy", fields: [assigned_by, agency_id], references: [id, agency_id], onDelete: Restrict, onUpdate: NoAction, map: "fk_task_teams_assigned_by")
+
+  @@unique([task_id, team_id], map: "uq_task_team_assignments_task_team")
+  @@index([agency_id, task_id, status], map: "idx_task_teams_agency_task_status")
+  @@index([agency_id, team_id, status], map: "idx_task_teams_agency_team_status")
 }

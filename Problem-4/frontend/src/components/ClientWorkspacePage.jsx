@@ -3,12 +3,14 @@ import ClientOverviewTab from './ClientOverviewTab';
 import ClientTasksView from './ClientTasksView';
 import ClientNotesTab from './ClientNotesTab';
 import ClientActivityTab from './ClientActivityTab';
+import ClientAccessTab from './ClientAccessTab';
 
 const WORKSPACE_SECTIONS = [
   { key: 'overview', label: 'Overview' },
   { key: 'tasks', label: 'Tasks' },
   { key: 'notes', label: 'Notes' },
   { key: 'activity', label: 'Activity' },
+  { key: 'access', label: 'Access & Teams' },
 ];
 
 export default function ClientWorkspacePage({
@@ -16,6 +18,7 @@ export default function ClientWorkspacePage({
   user,
   activeSection = 'overview',
   onSelectSection,
+  onClientUpdated,
   onBack,
 }) {
   const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
@@ -99,6 +102,12 @@ export default function ClientWorkspacePage({
         />
       ) : normalizedSection === 'activity' ? (
         <ClientActivityTab clientId={client.id} />
+      ) : normalizedSection === 'access' ? (
+        <ClientAccessTab
+          client={client}
+          user={user}
+          onClientUpdated={onClientUpdated}
+        />
       ) : (
         <ClientTasksView
           client={client}

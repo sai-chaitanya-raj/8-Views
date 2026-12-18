@@ -5,18 +5,22 @@ const serializeClient = (client) => ({
   ...client,
   id: client.id.toString(),
   agency_id: client.agency_id.toString(),
+  owner_user_id: client.owner_user_id ? client.owner_user_id.toString() : null,
 });
 
 const getClients = async (req, res, next) => {
   try {
     const agencyId = req.user.agencyId;
-    const { search, status, page, limit } = req.validatedQuery || {};
+    const { search, status, page, limit, owner_user_id, unassigned } =
+      req.validatedQuery || {};
 
     const result = await clientService.getClients(
       agencyId,
       {
         search: search || undefined,
         status: status || undefined,
+        owner_user_id: owner_user_id || undefined,
+        unassigned: Boolean(unassigned),
         page,
         limit,
       },

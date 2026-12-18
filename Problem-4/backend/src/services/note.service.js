@@ -2,8 +2,10 @@ import prisma from '../lib/prisma.js';
 import { createHttpError } from '../utils/parseId.js';
 import { findActiveClientOrThrow } from './client.service.js';
 import { recordActivity } from './activity.service.js';
+import { resolveClientAccess } from './clientPolicy.service.js';
 import {
   ROLES,
+  CLIENT_ACCESS_LEVELS,
   PERMISSION_KEYS,
   hasPermission,
 } from '../config/permissions.js';
@@ -16,7 +18,11 @@ const buildNotePreview = (text) => {
 const AUTHOR_SELECT = {
   id: true,
   name: true,
-  role: true,
+  agency_memberships: {
+    select: {
+      role: true,
+    },
+  },
 };
 
 const assertActiveClientAccessLocked = async (
@@ -25,31 +31,12 @@ const assertActiveClientAccessLocked = async (
   clientId,
   actor = null
 ) => {
-  const locked = await tx.$queryRaw`SELECT id, archived_at FROM clients WHERE id = ${clientId} AND agency_id = ${agencyId} FOR UPDATE`;
-  const row = locked?.[0];
-  if (!row) {
-    throw createHttpError(404, 'Client not found');
-  }
-  if (row.archived_at) {
-    throw createHttpError(400, 'Cannot modify notes of an archived client');
-  }
-
-  if (actor?.role === ROLES.EMPLOYEE) {
-    const assignedTask = await tx.tasks.findFirst({
-      where: {
-        agency_id: agencyId,
-        client_id: clientId,
-        assigned_to: actor.userId,
-      },
-      select: { id: true },
-    });
-    if (!assignedTask) {
-      throw createHttpError(
-        403,
-        'You can only access clients with tasks assigned to you'
-      );
-    }
-  }
+  await resolveClientAccess(agencyId, clientId, actor, {
+    tx,
+    requiredLevel: CLIENT_ACCESS_LEVELS.VIEW,
+    archivedAsBadRequest: true,
+    lockClient: true,
+  });
 };
 
 const listClientNotes = async (

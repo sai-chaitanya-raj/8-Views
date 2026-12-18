@@ -61,7 +61,7 @@ const ensureVerifiedUser = async (agencyId, { name, email, role }, passwordHash)
       create: {
         user_id: existing.id,
         agency_id: agencyId,
-        role: existing.role,
+        role,
         status: 'ACTIVE',
       },
     });
@@ -76,7 +76,6 @@ const ensureVerifiedUser = async (agencyId, { name, email, role }, passwordHash)
         name,
         email,
         password_hash: passwordHash,
-        role,
         email_verified: true,
         email_verified_at: now,
       },

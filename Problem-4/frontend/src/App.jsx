@@ -23,9 +23,15 @@ import OverdueDashboard from './components/OverdueDashboard';
 import { fetchClientById } from './api/clientsApi';
 import KanbanBoardPage from './components/KanbanBoardPage';
 import TeamPage from './components/TeamPage';
+import DepartmentsPage from './components/DepartmentsPage';
+import TeamsPage from './components/TeamsPage';
+import HierarchyPage from './components/HierarchyPage';
+import WorkloadPage from './components/WorkloadPage';
+import AnalyticsPage from './components/AnalyticsPage';
 import AppShell from './components/AppShell';
 
 const CalendarPage = lazy(() => import('./components/CalendarPage'));
+const GraphExplorerPage = lazy(() => import('./components/GraphExplorerPage'));
 import UnauthorizedPage from './components/UnauthorizedPage';
 
 const getInitialRoute = () => {
@@ -40,7 +46,7 @@ const getInitialRoute = () => {
 };
 
 const parseClientWorkspaceRoute = (pathname) => {
-  const match = /^\/clients\/([^/]+)(?:\/(overview|tasks|notes|activity))?\/?$/.exec(
+  const match = /^\/clients\/([^/]+)(?:\/(overview|tasks|notes|activity|access))?\/?$/.exec(
     pathname || ''
   );
   if (!match) return null;
@@ -58,6 +64,7 @@ export default function App() {
   const [checkingAuth, setCheckingAuth] = useState(true);
   const [sessionRestoreError, setSessionRestoreError] = useState('');
   const [selectedClient, setSelectedClient] = useState(null);
+  const [selectedDepartmentId, setSelectedDepartmentId] = useState('');
   const [clientLookupError, setClientLookupError] = useState('');
   const [resendMessage, setResendMessage] = useState('');
   const [resendError, setResendError] = useState('');
@@ -82,8 +89,9 @@ export default function App() {
       if (user?.email_verified) {
         fetchCurrentUser()
           .then((res) => {
-            if (res?.data?.user) {
-              setUser(res.data.user);
+            const nextUser = res?.data?.user || res?.data;
+            if (nextUser?.id) {
+              setUser(nextUser);
             }
           })
           .catch(() => {});
@@ -150,6 +158,10 @@ export default function App() {
   }, []);
 
   const canViewTeam = hasPermission(user, PERMISSION_KEYS.TEAM_READ);
+  const canViewDepartments = hasPermission(user, PERMISSION_KEYS.DEPARTMENT_READ);
+  const canViewOrgTeams = hasPermission(user, PERMISSION_KEYS.ORG_TEAM_READ);
+  const canViewHierarchy = hasPermission(user, PERMISSION_KEYS.HIERARCHY_READ);
+  const canViewGraph = hasPermission(user, PERMISSION_KEYS.GRAPH_READ);
   const isVerified = Boolean(user?.email_verified);
   const parsedClientRoute = parseClientWorkspaceRoute(routePath);
   const missingDeepLinkClientId =
@@ -432,6 +444,11 @@ export default function App() {
           user={user}
           activeSection={parsedClientRoute.section}
           onSelectSection={handleSelectWorkspaceSection}
+          onClientUpdated={(updatedClient) =>
+            setSelectedClient((prev) =>
+              prev ? { ...prev, ...updatedClient } : updatedClient
+            )
+          }
           onBack={() => navigate('/')}
         />
       );
@@ -444,6 +461,11 @@ export default function App() {
           user={user}
           activeSection="tasks"
           onSelectSection={handleSelectWorkspaceSection}
+          onClientUpdated={(updatedClient) =>
+            setSelectedClient((prev) =>
+              prev ? { ...prev, ...updatedClient } : updatedClient
+            )
+          }
           onBack={() => navigate('/')}
         />
       );
@@ -454,6 +476,35 @@ export default function App() {
         return <UnauthorizedPage onBack={() => navigate('/')} />;
       }
       return <TeamPage currentUser={user} />;
+    }
+
+    if (routePath === '/departments') {
+      if (!canViewDepartments) {
+        return <UnauthorizedPage onBack={() => navigate('/')} />;
+      }
+      return (
+        <DepartmentsPage
+          user={user}
+          onOpenDepartmentTeams={(deptId) => {
+            setSelectedDepartmentId(deptId);
+            navigate('/teams');
+          }}
+        />
+      );
+    }
+
+    if (routePath === '/teams') {
+      if (!canViewOrgTeams) {
+        return <UnauthorizedPage onBack={() => navigate('/')} />;
+      }
+      return <TeamsPage user={user} initialDepartmentId={selectedDepartmentId} />;
+    }
+
+    if (routePath === '/hierarchy') {
+      if (!canViewHierarchy) {
+        return <UnauthorizedPage onBack={() => navigate('/')} />;
+      }
+      return <HierarchyPage user={user} />;
     }
 
     if (routePath === '/kanban') {
@@ -476,6 +527,32 @@ export default function App() {
       );
     }
 
+    if (routePath === '/workload') {
+      return <WorkloadPage user={user} />;
+    }
+
+    if (routePath === '/analytics') {
+      return (
+        <AnalyticsPage
+          user={user}
+          onOpenClient={(client) => handleOpenClient(client, 'overview')}
+        />
+      );
+    }
+
+    if (routePath === '/explorer') {
+      if (!canViewGraph) {
+        return <UnauthorizedPage onBack={() => navigate('/')} />;
+      }
+      return (
+        <Suspense
+          fallback={<div className="state-box">Loading relationship explorer...</div>}
+        >
+          <GraphExplorerPage user={user} onBack={() => navigate('/')} />
+        </Suspense>
+      );
+    }
+
     return <ClientsPage user={user} onSelectClient={handleOpenClient} />;
   };
 
@@ -491,7 +568,16 @@ export default function App() {
         routePath={routePath}
         selectedClient={selectedClient}
         canViewTeam={canViewTeam}
-        onNavigate={navigate}
+        canViewDepartments={canViewDepartments}
+        canViewOrgTeams={canViewOrgTeams}
+        canViewHierarchy={canViewHierarchy}
+        canViewGraph={canViewGraph}
+        onNavigate={(nextPath) => {
+          if (nextPath !== '/teams') {
+            setSelectedDepartmentId('');
+          }
+          navigate(nextPath);
+        }}
         onLogout={handleLogout}
         onLogoutAll={handleLogoutAll}
       >

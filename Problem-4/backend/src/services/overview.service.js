@@ -1,6 +1,7 @@
 import prisma from '../lib/prisma.js';
-import { createHttpError } from '../utils/parseId.js';
-import { ROLES } from '../config/permissions.js';
+import { ROLES, CLIENT_ACCESS_LEVELS } from '../config/permissions.js';
+import { resolveClientAccess } from './clientPolicy.service.js';
+import { enrichClientsWithAccessMetadata } from './clientAccess.service.js';
 
 const getClientOverview = async (agencyId, clientId, actor = null) => {
   const isEmployee = actor?.role === ROLES.EMPLOYEE;
@@ -11,44 +12,23 @@ const getClientOverview = async (agencyId, clientId, actor = null) => {
 
   return prisma.$transaction(
     async (tx) => {
-      const client = await tx.clients.findFirst({
-        where: {
-          id: clientId,
-          agency_id: agencyId,
-          archived_at: null,
-        },
-        select: {
-          id: true,
-          agency_id: true,
-          name: true,
-          email: true,
-          phone: true,
-          status: true,
-          created_at: true,
-          updated_at: true,
-        },
-      });
-
-      if (!client) {
-        throw createHttpError(404, 'Client not found');
-      }
-
-      if (isEmployee) {
-        const assigned = await tx.tasks.findFirst({
-          where: {
-            agency_id: agencyId,
-            client_id: clientId,
-            assigned_to: actor.userId,
-          },
-          select: { id: true },
-        });
-        if (!assigned) {
-          throw createHttpError(
-            403,
-            'You can only access clients with tasks assigned to you'
-          );
+      const resolvedAccess = await resolveClientAccess(
+        agencyId,
+        clientId,
+        actor,
+        {
+          tx,
+          requiredLevel: CLIENT_ACCESS_LEVELS.VIEW,
         }
-      }
+      );
+
+      const enrichedList = await enrichClientsWithAccessMetadata(
+        agencyId,
+        [resolvedAccess.client],
+        actor,
+        tx
+      );
+      const client = enrichedList[0];
 
       const taskWhere = {
         agency_id: agencyId,
@@ -141,7 +121,11 @@ const getClientOverview = async (agencyId, clientId, actor = null) => {
                 select: {
                   id: true,
                   name: true,
-                  role: true,
+                  agency_memberships: {
+                    select: {
+                      role: true,
+                    },
+                  },
                 },
               },
             },

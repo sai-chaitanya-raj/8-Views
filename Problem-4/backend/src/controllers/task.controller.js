@@ -1,7 +1,9 @@
 import * as taskService from '../services/task.service.js';
+import * as taskAssignmentService from '../services/taskAssignment.service.js';
 import * as kanbanService from '../services/kanban.service.js';
 import * as calendarService from '../services/calendar.service.js';
 import { parseId } from '../utils/parseId.js';
+import { getClientIp } from '../utils/securityLogger.js';
 
 const serializeDependency = (dep) => ({
   id: dep.id.toString(),
@@ -11,30 +13,211 @@ const serializeDependency = (dep) => ({
   ...(dep.client_id !== undefined && { client_id: dep.client_id.toString() }),
 });
 
-const serializeTask = (task) => ({
-  ...task,
-  id: task.id.toString(),
-  agency_id: task.agency_id.toString(),
-  client_id: task.client_id.toString(),
-  created_by: task.created_by.toString(),
-  assigned_to: task.assigned_to ? task.assigned_to.toString() : null,
-  due_date: task.due_date ? task.due_date.toISOString().slice(0, 10) : null,
-  dependencies: Array.isArray(task.dependencies)
-    ? task.dependencies.map(serializeDependency)
-    : [],
-});
+const serializeTask = (task) => {
+  const { clients: rawClients, ...rest } = task;
+  const resolvedClient = task.client !== undefined ? task.client : rawClients;
+  return {
+    ...rest,
+    id: task.id.toString(),
+    agency_id: task.agency_id.toString(),
+    client_id: task.client_id.toString(),
+    created_by: task.created_by.toString(),
+    assigned_to: task.assigned_to ? task.assigned_to.toString() : null,
+    due_date: task.due_date ? task.due_date.toISOString().slice(0, 10) : null,
+    ...(resolvedClient !== undefined && {
+      client: resolvedClient
+        ? {
+            id: resolvedClient.id.toString(),
+            name: resolvedClient.name,
+            status: resolvedClient.status,
+          }
+        : null,
+    }),
+    ...(task.assignee !== undefined && { assignee: task.assignee }),
+    ...(task.creator !== undefined && { creator: task.creator }),
+    teams: Array.isArray(task.teams) ? task.teams : [],
+    dependencies: Array.isArray(task.dependencies)
+      ? task.dependencies.map(serializeDependency)
+      : [],
+  };
+};
 
 const getTasksByClient = async (req, res, next) => {
   try {
     const agencyId = req.user.agencyId;
     const clientId = parseId(req.params.clientId, 'clientId');
+    const q = req.validatedQuery || {};
 
-    const tasks = await taskService.getTasksByClient(agencyId, clientId, req.user);
+    const tasks = await taskService.getTasksByClient(
+      agencyId,
+      clientId,
+      req.user,
+      {
+        assigned_to: q.assigned_to,
+        team_id: q.team_id,
+      }
+    );
 
     res.status(200).json({
       success: true,
       count: tasks.length,
       data: tasks.map(serializeTask),
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+const listTasks = async (req, res, next) => {
+  try {
+    const q = req.validatedQuery || {};
+    const result = await taskService.listTasks(req.user.agencyId, req.user, q);
+    res.status(200).json({
+      success: true,
+      count: result.tasks.length,
+      pagination: result.pagination,
+      data: result.tasks.map(({ clients, ...rest }) =>
+        serializeTask({
+          ...rest,
+          client: clients || rest.client,
+        })
+      ),
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+const getTaskById = async (req, res, next) => {
+  try {
+    const taskId = parseId(req.params.taskId, 'taskId');
+    const task = await taskService.getTaskById(
+      req.user.agencyId,
+      taskId,
+      req.user
+    );
+    res.status(200).json({
+      success: true,
+      data: serializeTask(task),
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+const assignIndividualTask = async (req, res, next) => {
+  try {
+    const taskId = parseId(req.params.taskId, 'taskId');
+    const task = await taskService.assignIndividualTask(
+      req.user.agencyId,
+      taskId,
+      req.body.assigned_to,
+      req.user,
+      req.headers['x-expected-updated-at'] || null
+    );
+    res.status(200).json({
+      success: true,
+      message:
+        req.body.assigned_to === null
+          ? 'Task individual assignee removed'
+          : 'Task assignee updated successfully',
+      data: serializeTask(task),
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+const getTaskTeams = async (req, res, next) => {
+  try {
+    const taskId = parseId(req.params.taskId, 'taskId');
+    const teams = await taskAssignmentService.listTaskTeams(
+      req.user.agencyId,
+      taskId,
+      req.user
+    );
+    res.status(200).json({
+      success: true,
+      count: teams.length,
+      data: teams,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+const assignTeamToTask = async (req, res, next) => {
+  try {
+    const taskId = parseId(req.params.taskId, 'taskId');
+    const teamId = parseId(req.body.team_id, 'team_id');
+    const teams = await taskAssignmentService.assignTeamToTask(
+      req.user.agencyId,
+      taskId,
+      teamId,
+      req.user,
+      { ipAddress: getClientIp(req) }
+    );
+    res.status(201).json({
+      success: true,
+      message: 'Team assigned to task successfully',
+      data: teams,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+const removeTeamFromTask = async (req, res, next) => {
+  try {
+    const taskId = parseId(req.params.taskId, 'taskId');
+    const teamId = parseId(req.params.teamId, 'teamId');
+    const teams = await taskAssignmentService.removeTeamFromTask(
+      req.user.agencyId,
+      taskId,
+      teamId,
+      req.user,
+      { ipAddress: getClientIp(req) }
+    );
+    res.status(200).json({
+      success: true,
+      message: 'Team removed from task successfully',
+      data: teams,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+const getTeamWorkload = async (req, res, next) => {
+  try {
+    const q = req.validatedQuery || {};
+    const workload = await taskAssignmentService.getTeamWorkload(
+      req.user.agencyId,
+      req.user,
+      { teamId: q.team_id }
+    );
+    res.status(200).json({
+      success: true,
+      count: workload.length,
+      data: workload,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+const getIndividualWorkload = async (req, res, next) => {
+  try {
+    const q = req.validatedQuery || {};
+    const workload = await taskAssignmentService.getIndividualWorkload(
+      req.user.agencyId,
+      req.user,
+      { teamId: q.team_id, userId: q.user_id }
+    );
+    res.status(200).json({
+      success: true,
+      count: workload.length,
+      data: workload,
     });
   } catch (error) {
     next(error);
@@ -187,7 +370,8 @@ const removeTaskDependency = async (req, res, next) => {
 const getOverdueTasks = async (req, res, next) => {
   try {
     const agencyId = req.user.agencyId;
-    const tasks = await taskService.getOverdueTasks(agencyId, req.user);
+    const q = req.validatedQuery || {};
+    const tasks = await taskService.getOverdueTasks(agencyId, req.user, q);
 
     res.status(200).json({
       success: true,
@@ -250,6 +434,7 @@ const getKanbanBoard = async (req, res, next) => {
             name: a.name,
             role: a.role,
           })),
+          teams: board.filterOptions.teams || [],
         },
         permissions: board.permissions,
       },
@@ -278,6 +463,7 @@ const serializeCalendarEvent = (task) => ({
           name: task.users_tasks_assigned_to_agency_idTousers.name,
         }
       : null,
+    teams: Array.isArray(task.teams) ? task.teams : [],
     client: task.clients
       ? {
           id: task.clients.id.toString(),
@@ -338,6 +524,7 @@ const getCalendarEvents = async (req, res, next) => {
             name: a.name,
             role: a.role,
           })),
+          teams: result.filterOptions.teams || [],
         },
         permissions: result.permissions,
       },
@@ -356,6 +543,7 @@ const serializeUnscheduledTask = (task) => ({
   client_id: task.client_id.toString(),
   assigned_to: task.assigned_to ? task.assigned_to.toString() : null,
   updated_at: task.updated_at ? task.updated_at.toISOString() : null,
+  teams: Array.isArray(task.teams) ? task.teams : [],
   client: task.clients
     ? {
         id: task.clients.id.toString(),
@@ -393,9 +581,17 @@ const getUnscheduledTasks = async (req, res, next) => {
 
 export {
   getTasksByClient,
+  listTasks,
+  getTaskById,
   createTask,
   updateTask,
   updateTaskStatus,
+  assignIndividualTask,
+  getTaskTeams,
+  assignTeamToTask,
+  removeTeamFromTask,
+  getTeamWorkload,
+  getIndividualWorkload,
   getTaskDependencies,
   addTaskDependency,
   removeTaskDependency,

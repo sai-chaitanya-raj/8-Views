@@ -26,7 +26,7 @@ flowchart LR
     Dev["Postman / API Client\n(optional direct access)"] -->|"HTTP :5000"| Backend
     Backend -->|"PostgreSQL TCP :5432\n(Docker DNS: db)"| DB["db container\n(postgres:17-alpine)"]
     DB <-->|"Named Volume"| PGData[("pgdata\n/var/lib/postgresql/data")]
-    InitSQL["backend/prisma/sql/\n001_init_schema.sql\n002_level2_indexes.sql"] -.->|"First boot only\n(/docker-entrypoint-initdb.d)"| DB
+    InitSQL["backend/prisma/sql/\n001..006 bootstrap SQL scripts"] -.->|"First boot only\n(/docker-entrypoint-initdb.d)"| DB
 ```
 
 ### How Containers Communicate
@@ -146,4 +146,9 @@ flowchart LR
 - **Prisma Client generation failure:** In Prisma 7, `npx prisma generate --config prisma7.config.js` must run before `npm ci --omit=dev` strips `prisma`, and `node_modules/.prisma` must be copied into the runtime stage.
 - **Nginx returning `502 Bad Gateway`:** Check `docker compose ps` and `docker compose logs backend`—`502` occurs when Nginx forwards `/api/` to `http://backend:5000/api/` while the backend container is down or crashed.
 - **Missing environment variables:** Compose requires `JWT_SECRET` in `Problem-4/.env` (`cp .env.example .env`). Without `.env`, Compose fails fast with `JWT_SECRET must be set in .env`.
-- **Database initialization scripts did not re-run:** PostgreSQL's `/docker-entrypoint-initdb.d/` runs **only** when `pgdata` is empty. To re-run `001_init_schema.sql` and `002_level2_indexes.sql`, wipe the volume via `docker compose down -v` and start again.
+- **PostgreSQL Initialization, SQL Bootstrap vs Prisma Migrations & Existing Volumes:**
+  - **Fresh initialization order:** `compose.yaml` mounts `./backend/prisma/sql` read-only at `/docker-entrypoint-initdb.d`. On an empty `pgdata` volume, PostgreSQL executes `001_init_schema.sql`, `002_level2_indexes.sql`, `003_phase1_auth_security.sql`, `004_tasks_priority_and_calendar_indexes.sql`, `005_client_notes.sql`, `006_activity_logs.sql`, `007_agency_membership_foundation.sql`, `008_departments_and_teams.sql`, `009_reporting_hierarchy.sql`, `010_client_ownership_and_access.sql`, and `011_task_team_assignments.sql` in alphanumeric order so all 19 tables, composite FKs, check constraints, and indexes match `prisma/schema.prisma`.
+  - **SQL bootstrap vs Prisma migrations:** `backend/prisma/sql/` is used by PostgreSQL's Docker init entrypoint on empty volumes (and does not create `_prisma_migrations`), whereas `backend/prisma/migrations/` (`0000`–`0011`) is Prisma's versioned migration history for host/managed DBs initialized via Prisma Migrate.
+  - **Why `prisma migrate deploy` is not run automatically on container startup:** The production `backend` stage strips `devDependencies` (including the `prisma` CLI) and runs `node src/server.js`. Even with the CLI present, running `prisma migrate deploy` automatically against an existing Docker `pgdata` volume initialized via `sql/` (without `_prisma_migrations`) fails with Prisma error `P3005` ("The database schema is not empty").
+  - **Existing volume handling:** When `pgdata` already exists, `/docker-entrypoint-initdb.d` is skipped cleanly to preserve data. Existing volumes can apply newer idempotent scripts (`004`–`011`) directly via `psql` without data loss (or explicitly baseline `0000`–`0011` via `prisma migrate resolve --applied` before adopting `prisma migrate deploy`).
+- **Database initialization scripts did not re-run:** PostgreSQL's `/docker-entrypoint-initdb.d/` runs **only** when `pgdata` is empty. To re-run all bootstrap scripts cleanly on a disposable setup, reset the volume with `docker compose down -v` and start again (never run `-v` against data you want to keep).

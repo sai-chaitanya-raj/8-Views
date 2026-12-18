@@ -49,13 +49,17 @@ const createAgencyUserSchema = z.object({
   role: z.enum(ROLE_LIST).default('EMPLOYEE'),
 });
 
-const updateMemberRoleSchema = z.object({
-  role: z.enum(ROLE_LIST),
-});
+const updateMemberRoleSchema = z
+  .object({
+    role: z.enum(ROLE_LIST),
+  })
+  .strict();
 
-const updateMemberStatusSchema = z.object({
-  status: z.enum([MEMBERSHIP_STATUSES.ACTIVE, MEMBERSHIP_STATUSES.SUSPENDED]),
-});
+const updateMemberStatusSchema = z
+  .object({
+    status: z.enum([MEMBERSHIP_STATUSES.ACTIVE, MEMBERSHIP_STATUSES.SUSPENDED]),
+  })
+  .strict();
 
 const forgotPasswordSchema = z.object({
   email: emailSchema,

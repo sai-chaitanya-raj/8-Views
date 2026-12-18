@@ -3,6 +3,9 @@ import * as activityService from '../services/activity.service.js';
 import * as overviewService from '../services/overview.service.js';
 import { parseId } from '../utils/parseId.js';
 
+const resolveUserRole = (user) =>
+  user?.agency_memberships?.role || user?.role || null;
+
 const serializeNote = (note) => ({
   id: note.id.toString(),
   agency_id: note.agency_id.toString(),
@@ -15,7 +18,7 @@ const serializeNote = (note) => ({
     ? {
         id: note.users.id.toString(),
         name: note.users.name,
-        role: note.users.role,
+        role: resolveUserRole(note.users),
       }
     : null,
 });
@@ -136,10 +139,10 @@ const deleteClientNote = async (req, res, next) => {
 const serializeActivity = (item) => ({
   id: item.id.toString(),
   agency_id: item.agency_id.toString(),
-  client_id: item.client_id.toString(),
+  client_id: item.client_id ? item.client_id.toString() : null,
   actor_id: item.actor_id ? item.actor_id.toString() : null,
   actor_name: item.users?.name || item.actor_name || 'System',
-  actor_role: item.users?.role || null,
+  actor_role: resolveUserRole(item.users),
   action: item.action,
   category: item.category,
   entity_type: item.entity_type,
@@ -187,6 +190,10 @@ const getClientOverview = async (req, res, next) => {
         client: {
           id: overview.client.id.toString(),
           agency_id: overview.client.agency_id.toString(),
+          owner_user_id: overview.client.owner_user_id || null,
+          owner: overview.client.owner || null,
+          assigned_teams: overview.client.assigned_teams || [],
+          my_access: overview.client.my_access || null,
           name: overview.client.name,
           email: overview.client.email,
           phone: overview.client.phone,

@@ -26,6 +26,7 @@ export default function TaskFormModal({
   clients = [],
   clientsTruncated = false,
   assignees = [],
+  teams = [],
   onSaved,
   onClose,
 }) {
@@ -48,6 +49,15 @@ export default function TaskFormModal({
   const [priority, setPriority] = useState(initialTask?.priority || 'medium');
   const [status, setStatus] = useState(initialTask?.status || 'todo');
   const [assignedTo, setAssignedTo] = useState(initialTask?.assigned_to || '');
+  const [selectedTeamIds, setSelectedTeamIds] = useState(
+    () => (initialTask?.teams || []).map((t) => String(t.id))
+  );
+
+  const toggleTeamId = (tid) => {
+    setSelectedTeamIds((prev) =>
+      prev.includes(tid) ? prev.filter((id) => id !== tid) : [...prev, tid]
+    );
+  };
 
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
@@ -88,6 +98,7 @@ export default function TaskFormModal({
           priority,
           status,
           ...(assignedTo ? { assigned_to: assignedTo } : {}),
+          ...(selectedTeamIds.length > 0 ? { team_ids: selectedTeamIds } : {}),
         });
       } else if (canEditAll) {
         await updateTask(
@@ -98,6 +109,7 @@ export default function TaskFormModal({
             priority,
             status,
             assigned_to: assignedTo || null,
+            team_ids: selectedTeamIds,
           },
           initialTask.updated_at || null
         );
@@ -157,6 +169,14 @@ export default function TaskFormModal({
               <div className="kanban-meta-row">
                 <span className="kanban-meta-label">Assignee:</span>
                 <span>{initialTask.assignee?.name || 'Unassigned'}</span>
+              </div>
+              <div className="kanban-meta-row">
+                <span className="kanban-meta-label">Teams:</span>
+                <span>
+                  {initialTask.teams?.length > 0
+                    ? initialTask.teams.map((t) => t.name).join(', ')
+                    : 'None'}
+                </span>
               </div>
               <div className="kanban-meta-row">
                 <span className="kanban-meta-label">Priority:</span>
@@ -316,6 +336,28 @@ export default function TaskFormModal({
                 ))}
               </select>
             </label>
+
+            {teams.length > 0 && (
+              <div className="form-field">
+                <span>Assigned Teams</span>
+                <div className="team-checkbox-group">
+                  {teams.map((t) => {
+                    const tid = String(t.id);
+                    const checked = selectedTeamIds.includes(tid);
+                    return (
+                      <label key={tid} className="team-checkbox-pill">
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={() => toggleTeamId(tid)}
+                        />
+                        <span>{t.name}</span>
+                      </label>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
 
             <div className="modal-actions">
               <button

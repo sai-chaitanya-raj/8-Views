@@ -229,9 +229,9 @@ export default function TeamPage({ currentUser }) {
                   </div>
                 </div>
 
-                {(canUpdateRole || canSuspend) && (
+                {(canUpdateRole || canSuspend) && !isSelf && (
                   <div className="card-actions">
-                    {canUpdateRole && (
+                    {canUpdateRole && !isSelf && (
                       <select
                         className="status-select"
                         value={member.role}

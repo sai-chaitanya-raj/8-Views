@@ -3,9 +3,17 @@ const router = express.Router();
 
 import {
   getTasksByClient,
+  listTasks,
+  getTaskById,
   createTask,
   updateTask,
   updateTaskStatus,
+  assignIndividualTask,
+  getTaskTeams,
+  assignTeamToTask,
+  removeTeamFromTask,
+  getTeamWorkload,
+  getIndividualWorkload,
   getTaskDependencies,
   addTaskDependency,
   removeTaskDependency,
@@ -32,6 +40,11 @@ import {
   calendarEventsQuerySchema,
   calendarUnscheduledQuerySchema,
   addDependencySchema,
+  assignIndividualTaskSchema,
+  assignTaskTeamSchema,
+  listTasksQuerySchema,
+  clientTasksQuerySchema,
+  workloadQuerySchema,
 } from '../validations/task.validation.js';
 
 router.use(authenticate, requireVerifiedEmail);
@@ -58,20 +71,52 @@ router.get(
 );
 
 router.get(
+  '/tasks',
+  authorizePermissions(PERMISSION_KEYS.TASK_READ_ALL, PERMISSION_KEYS.TASK_READ_OWN),
+  validate(listTasksQuerySchema, 'query'),
+  listTasks
+);
+
+router.get(
   '/tasks/overdue',
   authorizePermissions(PERMISSION_KEYS.TASK_READ_ALL, PERMISSION_KEYS.TASK_READ_OWN),
+  validate(clientTasksQuerySchema, 'query'),
   getOverdueTasks
+);
+
+router.get(
+  '/tasks/:taskId',
+  authorizePermissions(PERMISSION_KEYS.TASK_READ_ALL, PERMISSION_KEYS.TASK_READ_OWN),
+  getTaskById
+);
+
+router.get(
+  '/workload/teams',
+  authorizePermissions(PERMISSION_KEYS.WORKLOAD_READ),
+  validate(workloadQuerySchema, 'query'),
+  getTeamWorkload
+);
+
+router.get(
+  '/workload/individuals',
+  authorizePermissions(PERMISSION_KEYS.WORKLOAD_READ),
+  validate(workloadQuerySchema, 'query'),
+  getIndividualWorkload
 );
 
 router.get(
   '/clients/:clientId/tasks',
   authorizePermissions(PERMISSION_KEYS.TASK_READ_ALL, PERMISSION_KEYS.TASK_READ_OWN),
+  validate(clientTasksQuerySchema, 'query'),
   getTasksByClient
 );
 
 router.post(
   '/clients/:clientId/tasks',
-  authorizePermissions(PERMISSION_KEYS.TASK_CREATE),
+  authorizePermissions(
+    PERMISSION_KEYS.TASK_CREATE,
+    PERMISSION_KEYS.TASK_ASSIGN_TEAM_SCOPED
+  ),
   validate(createTaskSchema),
   createTask
 );
@@ -87,6 +132,41 @@ router.patch(
   ),
   validate(updateTaskSchema),
   updateTask
+);
+
+router.patch(
+  '/tasks/:taskId/assign',
+  authorizePermissions(
+    PERMISSION_KEYS.TASK_ASSIGN,
+    PERMISSION_KEYS.TASK_ASSIGN_TEAM_SCOPED
+  ),
+  validate(assignIndividualTaskSchema),
+  assignIndividualTask
+);
+
+router.get(
+  '/tasks/:taskId/teams',
+  authorizePermissions(PERMISSION_KEYS.TASK_READ_ALL, PERMISSION_KEYS.TASK_READ_OWN),
+  getTaskTeams
+);
+
+router.post(
+  '/tasks/:taskId/teams',
+  authorizePermissions(
+    PERMISSION_KEYS.TASK_TEAM_ASSIGN,
+    PERMISSION_KEYS.TASK_ASSIGN_TEAM_SCOPED
+  ),
+  validate(assignTaskTeamSchema),
+  assignTeamToTask
+);
+
+router.delete(
+  '/tasks/:taskId/teams/:teamId',
+  authorizePermissions(
+    PERMISSION_KEYS.TASK_TEAM_ASSIGN,
+    PERMISSION_KEYS.TASK_ASSIGN_TEAM_SCOPED
+  ),
+  removeTeamFromTask
 );
 
 router.patch(

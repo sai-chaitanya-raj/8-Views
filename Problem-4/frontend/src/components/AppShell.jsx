@@ -48,10 +48,62 @@ function NavIcon({ name }) {
           <polyline points="12 7 12 12 15 14" />
         </svg>
       );
+    case 'workload':
+      return (
+        <svg {...common}>
+          <path d="M18 20V10" />
+          <path d="M12 20V4" />
+          <path d="M6 20v-6" />
+        </svg>
+      );
+    case 'analytics':
+      return (
+        <svg {...common}>
+          <polyline points="22 12 18 12 15 21 9 3 6 12 2 12" />
+        </svg>
+      );
+    case 'explorer':
+      return (
+        <svg {...common}>
+          <circle cx="6" cy="6" r="3" />
+          <circle cx="18" cy="6" r="3" />
+          <circle cx="12" cy="18" r="3" />
+          <line x1="8.5" y1="7.5" x2="10.5" y2="15.5" />
+          <line x1="15.5" y1="7.5" x2="13.5" y2="15.5" />
+          <line x1="9" y1="6" x2="15" y2="6" />
+        </svg>
+      );
     case 'team':
       return (
         <svg {...common}>
           <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
+        </svg>
+      );
+    case 'departments':
+      return (
+        <svg {...common}>
+          <rect x="3" y="3" width="7" height="7" rx="1" />
+          <rect x="14" y="3" width="7" height="7" rx="1" />
+          <rect x="3" y="14" width="7" height="7" rx="1" />
+          <rect x="14" y="14" width="7" height="7" rx="1" />
+        </svg>
+      );
+    case 'teams':
+      return (
+        <svg {...common}>
+          <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" />
+          <circle cx="9" cy="7" r="4" />
+          <line x1="19" y1="8" x2="19" y2="14" />
+          <line x1="22" y1="11" x2="16" y2="11" />
+        </svg>
+      );
+    case 'hierarchy':
+      return (
+        <svg {...common}>
+          <rect x="9" y="3" width="6" height="4" rx="1" />
+          <rect x="3" y="16" width="6" height="4" rx="1" />
+          <rect x="15" y="16" width="6" height="4" rx="1" />
+          <path d="M12 7v4M6 16v-3h12v3" />
         </svg>
       );
     default:
@@ -64,6 +116,10 @@ export default function AppShell({
   routePath,
   selectedClient,
   canViewTeam,
+  canViewDepartments,
+  canViewOrgTeams,
+  canViewHierarchy,
+  canViewGraph,
   onNavigate,
   onLogout,
   onLogoutAll,
@@ -109,7 +165,55 @@ export default function AppShell({
       path: '/overdue',
       active: routePath === '/overdue' && !selectedClient,
     },
+    {
+      key: 'workload',
+      label: 'Workload',
+      path: '/workload',
+      active: routePath === '/workload' && !selectedClient,
+    },
+    {
+      key: 'analytics',
+      label: 'Analytics',
+      path: '/analytics',
+      active: routePath === '/analytics' && !selectedClient,
+    },
   ];
+
+  if (canViewGraph) {
+    navItems.push({
+      key: 'explorer',
+      label: 'Explorer',
+      path: '/explorer',
+      active: routePath === '/explorer' && !selectedClient,
+    });
+  }
+
+  if (canViewDepartments) {
+    navItems.push({
+      key: 'departments',
+      label: 'Departments',
+      path: '/departments',
+      active: routePath === '/departments' && !selectedClient,
+    });
+  }
+
+  if (canViewOrgTeams) {
+    navItems.push({
+      key: 'teams',
+      label: 'Teams',
+      path: '/teams',
+      active: routePath === '/teams' && !selectedClient,
+    });
+  }
+
+  if (canViewHierarchy) {
+    navItems.push({
+      key: 'hierarchy',
+      label: 'Hierarchy',
+      path: '/hierarchy',
+      active: routePath === '/hierarchy' && !selectedClient,
+    });
+  }
 
   if (canViewTeam) {
     navItems.push({

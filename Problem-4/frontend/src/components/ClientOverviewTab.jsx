@@ -239,6 +239,13 @@ export default function ClientOverviewTab({
       <section className="inline-form-card overview-panel">
         <div className="overview-panel-header">
           <h3>Client Information</h3>
+          <button
+            type="button"
+            className="btn-link"
+            onClick={() => onNavigateSection?.('access')}
+          >
+            Manage Ownership &amp; Access →
+          </button>
         </div>
         <dl className="overview-client-dl">
           <div>
@@ -253,6 +260,39 @@ export default function ClientOverviewTab({
               </span>
             </dd>
           </div>
+          <div>
+            <dt>Primary Owner</dt>
+            <dd>
+              {profile.owner ? (
+                <>
+                  {profile.owner.name}
+                  {profile.owner.job_title ? ` (${profile.owner.job_title})` : ''}
+                </>
+              ) : (
+                'Unassigned'
+              )}
+            </dd>
+          </div>
+          <div>
+            <dt>Assigned Teams</dt>
+            <dd>
+              {profile.assigned_teams?.length > 0
+                ? profile.assigned_teams.map((t) => t.name).join(', ')
+                : 'None'}
+            </dd>
+          </div>
+          {profile.my_access?.effective_access_level && (
+            <div>
+              <dt>Your Access Level</dt>
+              <dd>
+                <span
+                  className={`badge badge-access-${profile.my_access.effective_access_level.toLowerCase()}`}
+                >
+                  {profile.my_access.effective_access_level}
+                </span>
+              </dd>
+            </div>
+          )}
           <div>
             <dt>Email</dt>
             <dd>{profile.email || 'Not provided'}</dd>
