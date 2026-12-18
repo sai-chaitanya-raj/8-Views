@@ -1,5 +1,6 @@
 import * as noteService from '../services/note.service.js';
 import * as activityService from '../services/activity.service.js';
+import * as overviewService from '../services/overview.service.js';
 import { parseId } from '../utils/parseId.js';
 
 const serializeNote = (note) => ({
@@ -170,6 +171,57 @@ const getClientActivity = async (req, res, next) => {
   }
 };
 
+const getClientOverview = async (req, res, next) => {
+  try {
+    const agencyId = req.user.agencyId;
+    const clientId = parseId(req.params.clientId, 'clientId');
+    const overview = await overviewService.getClientOverview(
+      agencyId,
+      clientId,
+      req.user
+    );
+
+    res.status(200).json({
+      success: true,
+      data: {
+        client: {
+          id: overview.client.id.toString(),
+          agency_id: overview.client.agency_id.toString(),
+          name: overview.client.name,
+          email: overview.client.email,
+          phone: overview.client.phone,
+          status: overview.client.status,
+          created_at: overview.client.created_at
+            ? overview.client.created_at.toISOString()
+            : null,
+          updated_at: overview.client.updated_at
+            ? overview.client.updated_at.toISOString()
+            : null,
+        },
+        statistics: overview.statistics,
+        upcomingDeadlines: overview.upcomingDeadlines.map((task) => ({
+          id: task.id.toString(),
+          title: task.title,
+          due_date: task.due_date ? task.due_date.toISOString().slice(0, 10) : null,
+          priority: task.priority,
+          status: task.status,
+          assigned_to: task.assigned_to ? task.assigned_to.toString() : null,
+          assignee: task.users_tasks_assigned_to_agency_idTousers
+            ? {
+                id: task.users_tasks_assigned_to_agency_idTousers.id.toString(),
+                name: task.users_tasks_assigned_to_agency_idTousers.name,
+              }
+            : null,
+        })),
+        recentActivity: overview.recentActivity.map(serializeActivity),
+        taskScope: overview.taskScope,
+      },
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
 export {
   getClientNotes,
   getClientNoteById,
@@ -178,4 +230,5 @@ export {
   deleteClientNote,
   serializeActivity,
   getClientActivity,
+  getClientOverview,
 };

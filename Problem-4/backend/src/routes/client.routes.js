@@ -17,6 +17,7 @@ import {
   updateClientNote,
   deleteClientNote,
   getClientActivity,
+  getClientOverview,
 } from '../controllers/workspace.controller.js';
 
 import authenticate from '../middleware/auth.middleware.js';
@@ -57,6 +58,12 @@ router.get(
   '/clients/:clientId',
   authorizePermissions(PERMISSION_KEYS.CLIENT_READ),
   getClientById
+);
+
+router.get(
+  '/clients/:clientId/overview',
+  authorizePermissions(PERMISSION_KEYS.CLIENT_READ),
+  getClientOverview
 );
 
 router.post(
