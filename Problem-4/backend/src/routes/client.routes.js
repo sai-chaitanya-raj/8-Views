@@ -10,6 +10,13 @@ import {
   archiveClient,
   restoreClient,
 } from '../controllers/client.controller.js';
+import {
+  getClientNotes,
+  getClientNoteById,
+  createClientNote,
+  updateClientNote,
+  deleteClientNote,
+} from '../controllers/workspace.controller.js';
 
 import authenticate from '../middleware/auth.middleware.js';
 import validate from '../middleware/validate.middleware.js';
@@ -22,6 +29,11 @@ import {
   updateClientSchema,
   listClientsQuerySchema,
 } from '../validations/client.validation.js';
+import {
+  createNoteSchema,
+  updateNoteSchema,
+  listNotesQuerySchema,
+} from '../validations/workspace.validation.js';
 
 router.use(authenticate, requireVerifiedEmail);
 
@@ -69,6 +81,45 @@ router.patch(
   '/clients/:clientId/restore',
   authorizePermissions(PERMISSION_KEYS.CLIENT_RESTORE),
   restoreClient
+);
+
+router.get(
+  '/clients/:clientId/notes',
+  authorizePermissions(PERMISSION_KEYS.NOTE_READ),
+  validate(listNotesQuerySchema, 'query'),
+  getClientNotes
+);
+
+router.get(
+  '/clients/:clientId/notes/:noteId',
+  authorizePermissions(PERMISSION_KEYS.NOTE_READ),
+  getClientNoteById
+);
+
+router.post(
+  '/clients/:clientId/notes',
+  authorizePermissions(PERMISSION_KEYS.NOTE_CREATE),
+  validate(createNoteSchema),
+  createClientNote
+);
+
+router.patch(
+  '/clients/:clientId/notes/:noteId',
+  authorizePermissions(
+    PERMISSION_KEYS.NOTE_UPDATE_ANY,
+    PERMISSION_KEYS.NOTE_UPDATE_OWN
+  ),
+  validate(updateNoteSchema),
+  updateClientNote
+);
+
+router.delete(
+  '/clients/:clientId/notes/:noteId',
+  authorizePermissions(
+    PERMISSION_KEYS.NOTE_DELETE_ANY,
+    PERMISSION_KEYS.NOTE_DELETE_OWN
+  ),
+  deleteClientNote
 );
 
 export default router;
