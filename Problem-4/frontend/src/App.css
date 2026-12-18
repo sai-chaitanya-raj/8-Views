@@ -1588,3 +1588,122 @@ button:disabled {
   gap: 0.5rem;
   flex-wrap: wrap;
 }
+
+.activity-category-group {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  flex-wrap: wrap;
+}
+
+.activity-timeline {
+  list-style: none;
+  margin: 0;
+  padding: 0 0 0 1.25rem;
+  border-left: 2px solid #e2e8f0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+}
+
+.activity-item {
+  position: relative;
+}
+
+.activity-dot {
+  position: absolute;
+  left: -1.65rem;
+  top: 1.05rem;
+  width: 11px;
+  height: 11px;
+  border-radius: 999px;
+  background: #2563eb;
+  border: 2px solid #ffffff;
+  box-shadow: 0 0 0 1px #cbd5e1;
+}
+
+.activity-dot-client {
+  background: #2563eb;
+}
+
+.activity-dot-task {
+  background: #0f766e;
+}
+
+.activity-dot-note {
+  background: #7c3aed;
+}
+
+.activity-card {
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  padding: 0.9rem 1.15rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+
+.activity-card-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+
+.activity-badges {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  flex-wrap: wrap;
+}
+
+.activity-cat-client {
+  background: #eff6ff;
+  color: #1d4ed8;
+}
+
+.activity-cat-task {
+  background: #ccfbf1;
+  color: #0f766e;
+}
+
+.activity-cat-note {
+  background: #f3e8ff;
+  color: #6b21a8;
+}
+
+.activity-time {
+  font-size: 0.8rem;
+  color: #64748b;
+}
+
+.activity-description {
+  margin: 0;
+  color: #0f172a;
+  font-weight: 500;
+}
+
+.activity-meta-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.activity-meta-pill {
+  font-size: 0.8rem;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  color: #475569;
+  padding: 0.2rem 0.55rem;
+  border-radius: 6px;
+}
+
+.activity-actor {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  font-size: 0.83rem;
+  color: #475569;
+}

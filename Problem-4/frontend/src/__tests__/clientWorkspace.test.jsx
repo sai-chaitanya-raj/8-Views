@@ -1,6 +1,7 @@
 import { describe, test, expect, vi, beforeEach } from 'vitest';
 import { render, screen, waitFor, fireEvent } from '@testing-library/react';
 import ClientNotesTab from '../components/ClientNotesTab';
+import ClientActivityTab from '../components/ClientActivityTab';
 import App from '../App';
 import { setAccessToken } from '../api/apiClient';
 
@@ -270,5 +271,135 @@ describe('Client Notes UI, Permissions, Sorting, Concurrency & Deep Links', () =
       'aria-current',
       'page'
     );
+  });
+
+  test('renders chronological activity timeline, category filtering, Load More pagination, and read-only view', async () => {
+    globalThis.fetch = vi.fn((url) => {
+      const u = new URL(`http://localhost${url.replace('/api/v1', '')}`);
+      const page = Number(u.searchParams.get('page') || 1);
+      const category = u.searchParams.get('category') || 'all';
+
+      if (category === 'note') {
+        return mockJsonResponse(200, {
+          success: true,
+          count: 1,
+          pagination: {
+            total: 1,
+            page: 1,
+            limit: 15,
+            totalPages: 1,
+            hasNext: false,
+            hasPrev: false,
+          },
+          data: [
+            {
+              id: '50',
+              agency_id: '10',
+              client_id: '7',
+              actor_id: '1',
+              actor_name: 'Alice Admin',
+              actor_role: 'ADMIN',
+              action: 'NOTE_CREATED',
+              category: 'note',
+              entity_type: 'note',
+              entity_id: '9',
+              description: 'Added an internal client note',
+              metadata: { notePreview: 'Weekly Friday report' },
+              created_at: '2026-12-12T10:00:00.000Z',
+            },
+          ],
+        });
+      }
+
+      if (page === 2) {
+        return mockJsonResponse(200, {
+          success: true,
+          count: 1,
+          pagination: {
+            total: 2,
+            page: 2,
+            limit: 15,
+            totalPages: 2,
+            hasNext: false,
+            hasPrev: true,
+          },
+          data: [
+            {
+              id: '48',
+              agency_id: '10',
+              client_id: '7',
+              actor_id: '1',
+              actor_name: 'Alice Admin',
+              actor_role: 'ADMIN',
+              action: 'CLIENT_CREATED',
+              category: 'client',
+              entity_type: 'client',
+              entity_id: '7',
+              description: 'Created client "Horizon Tech Corp"',
+              metadata: null,
+              created_at: '2026-12-10T10:00:00.000Z',
+            },
+          ],
+        });
+      }
+
+      return mockJsonResponse(200, {
+        success: true,
+        count: 1,
+        pagination: {
+          total: 2,
+          page: 1,
+          limit: 15,
+          totalPages: 2,
+          hasNext: true,
+          hasPrev: false,
+        },
+        data: [
+          {
+            id: '49',
+            agency_id: '10',
+            client_id: '7',
+            actor_id: '2',
+            actor_name: 'Marcus Manager',
+            actor_role: 'MANAGER',
+            action: 'TASK_STATUS_CHANGED',
+            category: 'task',
+            entity_type: 'task',
+            entity_id: '101',
+            description: 'Changed status of "Audit" from todo to in_progress',
+            metadata: { previousStatus: 'todo', newStatus: 'in_progress' },
+            created_at: '2026-12-11T10:00:00.000Z',
+          },
+        ],
+      });
+    });
+
+    render(<ClientActivityTab clientId="7" />);
+
+    await waitFor(() => {
+      expect(
+        screen.getByText('Changed status of "Audit" from todo to in_progress')
+      ).toBeInTheDocument();
+    });
+    expect(
+      screen.getByText('Status: todo → in_progress')
+    ).toBeInTheDocument();
+    expect(screen.getByText('Showing 1 of 2 events')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Load More' }));
+    await waitFor(() => {
+      expect(
+        screen.getByText('Created client "Horizon Tech Corp"')
+      ).toBeInTheDocument();
+    });
+    expect(screen.getByText('Showing 2 of 2 events')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Notes' }));
+    await waitFor(() => {
+      expect(
+        screen.getByText('Added an internal client note')
+      ).toBeInTheDocument();
+    });
+    expect(screen.getByText('"Weekly Friday report"')).toBeInTheDocument();
   });
 });

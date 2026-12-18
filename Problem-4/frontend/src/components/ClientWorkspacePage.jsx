@@ -1,10 +1,12 @@
 import { useState, useCallback } from 'react';
 import ClientTasksView from './ClientTasksView';
 import ClientNotesTab from './ClientNotesTab';
+import ClientActivityTab from './ClientActivityTab';
 
 const WORKSPACE_SECTIONS = [
   { key: 'tasks', label: 'Tasks' },
   { key: 'notes', label: 'Notes' },
+  { key: 'activity', label: 'Activity' },
 ];
 
 export default function ClientWorkspacePage({
@@ -88,11 +90,14 @@ export default function ClientWorkspacePage({
           user={user}
           onDirtyChange={setHasUnsavedChanges}
         />
+      ) : normalizedSection === 'activity' ? (
+        <ClientActivityTab clientId={client.id} />
       ) : (
         <ClientTasksView
           client={client}
           user={user}
           embedded
+          onDirtyChange={setHasUnsavedChanges}
           onBack={handleBack}
         />
       )}
