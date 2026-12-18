@@ -18,8 +18,9 @@ import ForgotPasswordPage from './components/ForgotPasswordPage';
 import ResetPasswordPage from './components/ResetPasswordPage';
 import VerifyEmailPage from './components/VerifyEmailPage';
 import ClientsPage from './components/ClientsPage';
-import ClientTasksView from './components/ClientTasksView';
+import ClientWorkspacePage from './components/ClientWorkspacePage';
 import OverdueDashboard from './components/OverdueDashboard';
+import { fetchClientById } from './api/clientsApi';
 import KanbanBoardPage from './components/KanbanBoardPage';
 import TeamPage from './components/TeamPage';
 import AppShell from './components/AppShell';
@@ -38,6 +39,17 @@ const getInitialRoute = () => {
   };
 };
 
+const parseClientWorkspaceRoute = (pathname) => {
+  const match = /^\/clients\/([^/]+)(?:\/(overview|tasks|notes|activity))?\/?$/.exec(
+    pathname || ''
+  );
+  if (!match) return null;
+  return {
+    clientId: match[1],
+    section: match[2] || 'tasks',
+  };
+};
+
 export default function App() {
   const initialRoute = getInitialRoute();
   const [routePath, setRoutePath] = useState(initialRoute.path);
@@ -46,15 +58,19 @@ export default function App() {
   const [checkingAuth, setCheckingAuth] = useState(true);
   const [sessionRestoreError, setSessionRestoreError] = useState('');
   const [selectedClient, setSelectedClient] = useState(null);
+  const [clientLookupError, setClientLookupError] = useState('');
   const [resendMessage, setResendMessage] = useState('');
   const [resendError, setResendError] = useState('');
   const [resending, setResending] = useState(false);
 
   const navigate = useCallback(
-    (nextPath, token = '') => {
+    (nextPath, token = '', { keepSelectedClient = false } = {}) => {
       setRoutePath(nextPath);
       setRouteToken(token);
-      setSelectedClient(null);
+      if (!keepSelectedClient) {
+        setSelectedClient(null);
+        setClientLookupError('');
+      }
       if (typeof window !== 'undefined' && window.history?.pushState) {
         const targetUrl = token
           ? `${nextPath}?token=${encodeURIComponent(token)}`
@@ -74,6 +90,29 @@ export default function App() {
       }
     },
     [user?.email_verified]
+  );
+
+  const handleOpenClient = useCallback(
+    (client, section = 'tasks') => {
+      setSelectedClient(client);
+      setClientLookupError('');
+      navigate(`/clients/${client.id}/${section}`, '', {
+        keepSelectedClient: true,
+      });
+    },
+    [navigate]
+  );
+
+  const handleSelectWorkspaceSection = useCallback(
+    (nextSection) => {
+      const targetId =
+        selectedClient?.id || parseClientWorkspaceRoute(routePath)?.clientId;
+      if (!targetId) return;
+      navigate(`/clients/${targetId}/${nextSection}`, '', {
+        keepSelectedClient: true,
+      });
+    },
+    [selectedClient?.id, routePath, navigate]
   );
 
   const clearAuthState = useCallback(() => {
@@ -96,11 +135,50 @@ export default function App() {
       const next = getInitialRoute();
       setRoutePath(next.path);
       setRouteToken(next.token);
-      setSelectedClient(null);
+      setClientLookupError('');
+      const parsedNext = parseClientWorkspaceRoute(next.path);
+      if (!parsedNext) {
+        setSelectedClient(null);
+      } else {
+        setSelectedClient((prev) =>
+          prev && prev.id === parsedNext.clientId ? prev : null
+        );
+      }
     };
     window.addEventListener('popstate', onPopState);
     return () => window.removeEventListener('popstate', onPopState);
   }, []);
+
+  const canViewTeam = hasPermission(user, PERMISSION_KEYS.TEAM_READ);
+  const isVerified = Boolean(user?.email_verified);
+  const parsedClientRoute = parseClientWorkspaceRoute(routePath);
+  const missingDeepLinkClientId =
+    user &&
+    isVerified &&
+    parsedClientRoute &&
+    (!selectedClient || selectedClient.id !== parsedClientRoute.clientId)
+      ? parsedClientRoute.clientId
+      : null;
+
+  useEffect(() => {
+    if (!missingDeepLinkClientId) return undefined;
+    let active = true;
+    fetchClientById(missingDeepLinkClientId)
+      .then((res) => {
+        if (active && res?.data) {
+          setSelectedClient(res.data);
+          setClientLookupError('');
+        }
+      })
+      .catch((err) => {
+        if (active) {
+          setClientLookupError(err.message || 'Client not found.');
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, [missingDeepLinkClientId]);
 
   const handleRestoreError = useCallback((err) => {
     if (err?.status === 401 || err?.status === 403) {
@@ -214,9 +292,6 @@ export default function App() {
     );
   }
 
-  const canViewTeam = hasPermission(user, PERMISSION_KEYS.TEAM_READ);
-  const isVerified = Boolean(user?.email_verified);
-
   const renderMainContent = () => {
     if (routePath === '/forgot-password') {
       return <ForgotPasswordPage onBackToLogin={() => navigate('/')} />;
@@ -322,12 +397,54 @@ export default function App() {
       );
     }
 
-    if (selectedClient) {
+    if (parsedClientRoute) {
+      if (clientLookupError) {
+        return (
+          <section className="page-section">
+            <div className="state-box">
+              <h2>Unable to Open Client Workspace</h2>
+              <p>{clientLookupError}</p>
+              <button
+                type="button"
+                className="btn-primary"
+                onClick={() => navigate('/')}
+              >
+                Back to Clients
+              </button>
+            </div>
+          </section>
+        );
+      }
+
+      if (!selectedClient || selectedClient.id !== parsedClientRoute.clientId) {
+        return (
+          <section className="page-section">
+            <div className="state-box" aria-live="polite">
+              Loading client workspace...
+            </div>
+          </section>
+        );
+      }
+
       return (
-        <ClientTasksView
+        <ClientWorkspacePage
           client={selectedClient}
           user={user}
-          onBack={() => setSelectedClient(null)}
+          activeSection={parsedClientRoute.section}
+          onSelectSection={handleSelectWorkspaceSection}
+          onBack={() => navigate('/')}
+        />
+      );
+    }
+
+    if (selectedClient) {
+      return (
+        <ClientWorkspacePage
+          client={selectedClient}
+          user={user}
+          activeSection="tasks"
+          onSelectSection={handleSelectWorkspaceSection}
+          onBack={() => navigate('/')}
         />
       );
     }
@@ -352,10 +469,10 @@ export default function App() {
     }
 
     if (routePath === '/overdue') {
-      return <OverdueDashboard onSelectClient={setSelectedClient} />;
+      return <OverdueDashboard onSelectClient={handleOpenClient} />;
     }
 
-    return <ClientsPage user={user} onSelectClient={setSelectedClient} />;
+    return <ClientsPage user={user} onSelectClient={handleOpenClient} />;
   };
 
   const isAuthUtilityRoute =

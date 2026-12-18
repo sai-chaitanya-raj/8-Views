@@ -30,6 +30,12 @@ export const PERMISSION_KEYS = {
   TEAM_INVITE: 'TEAM_INVITE',
   TEAM_ROLE_UPDATE: 'TEAM_ROLE_UPDATE',
   TEAM_SUSPEND: 'TEAM_SUSPEND',
+  NOTE_READ: 'NOTE_READ',
+  NOTE_CREATE: 'NOTE_CREATE',
+  NOTE_UPDATE_ANY: 'NOTE_UPDATE_ANY',
+  NOTE_UPDATE_OWN: 'NOTE_UPDATE_OWN',
+  NOTE_DELETE_ANY: 'NOTE_DELETE_ANY',
+  NOTE_DELETE_OWN: 'NOTE_DELETE_OWN',
 };
 
 const ROLE_PERMISSIONS = {
@@ -44,15 +50,24 @@ const ROLE_PERMISSIONS = {
     PERMISSION_KEYS.TASK_ASSIGN,
     PERMISSION_KEYS.TASK_DEPENDENCY_MANAGE,
     PERMISSION_KEYS.TEAM_READ,
+    PERMISSION_KEYS.NOTE_READ,
+    PERMISSION_KEYS.NOTE_CREATE,
+    PERMISSION_KEYS.NOTE_UPDATE_ANY,
+    PERMISSION_KEYS.NOTE_DELETE_ANY,
   ]),
   [ROLES.EMPLOYEE]: new Set([
     PERMISSION_KEYS.CLIENT_READ,
     PERMISSION_KEYS.TASK_READ_OWN,
     PERMISSION_KEYS.TASK_UPDATE_OWN_STATUS,
+    PERMISSION_KEYS.NOTE_READ,
+    PERMISSION_KEYS.NOTE_CREATE,
+    PERMISSION_KEYS.NOTE_UPDATE_OWN,
+    PERMISSION_KEYS.NOTE_DELETE_OWN,
   ]),
   [ROLES.VIEWER]: new Set([
     PERMISSION_KEYS.CLIENT_READ,
     PERMISSION_KEYS.TASK_READ_ALL,
+    PERMISSION_KEYS.NOTE_READ,
   ]),
 };
 
@@ -70,5 +85,27 @@ export function canUpdateTaskStatus(user, task) {
     hasPermission(user, PERMISSION_KEYS.TASK_UPDATE_OWN_STATUS) &&
     Boolean(user?.id) &&
     task?.assigned_to === user.id
+  );
+}
+
+export function canEditNote(user, note) {
+  if (hasPermission(user, PERMISSION_KEYS.NOTE_UPDATE_ANY)) {
+    return true;
+  }
+  return (
+    hasPermission(user, PERMISSION_KEYS.NOTE_UPDATE_OWN) &&
+    Boolean(user?.id) &&
+    note?.author_id === user.id
+  );
+}
+
+export function canDeleteNote(user, note) {
+  if (hasPermission(user, PERMISSION_KEYS.NOTE_DELETE_ANY)) {
+    return true;
+  }
+  return (
+    hasPermission(user, PERMISSION_KEYS.NOTE_DELETE_OWN) &&
+    Boolean(user?.id) &&
+    note?.author_id === user.id
   );
 }

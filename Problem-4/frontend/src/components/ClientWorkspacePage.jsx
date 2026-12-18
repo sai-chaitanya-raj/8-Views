@@ -1,0 +1,101 @@
+import { useState, useCallback } from 'react';
+import ClientTasksView from './ClientTasksView';
+import ClientNotesTab from './ClientNotesTab';
+
+const WORKSPACE_SECTIONS = [
+  { key: 'tasks', label: 'Tasks' },
+  { key: 'notes', label: 'Notes' },
+];
+
+export default function ClientWorkspacePage({
+  client,
+  user,
+  activeSection = 'tasks',
+  onSelectSection,
+  onBack,
+}) {
+  const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
+
+  const normalizedSection = WORKSPACE_SECTIONS.some(
+    (s) => s.key === activeSection
+  )
+    ? activeSection
+    : 'tasks';
+
+  const handleTabClick = useCallback(
+    (nextSection) => {
+      if (nextSection === normalizedSection) return;
+      if (
+        hasUnsavedChanges &&
+        typeof window !== 'undefined' &&
+        !window.confirm(
+          'You have unsaved changes in this section. Switch sections anyway?'
+        )
+      ) {
+        return;
+      }
+      setHasUnsavedChanges(false);
+      onSelectSection?.(nextSection);
+    },
+    [normalizedSection, hasUnsavedChanges, onSelectSection]
+  );
+
+  const handleBack = useCallback(() => {
+    if (
+      hasUnsavedChanges &&
+      typeof window !== 'undefined' &&
+      !window.confirm('You have unsaved changes. Leave this client workspace?')
+    ) {
+      return;
+    }
+    onBack();
+  }, [hasUnsavedChanges, onBack]);
+
+  return (
+    <section className="page-section client-workspace">
+      <div className="client-workspace-topbar">
+        <button type="button" className="btn-ghost" onClick={handleBack}>
+          ← Back to Clients
+        </button>
+        <div className="client-title-row">
+          <h2 className="client-workspace-name">{client.name}</h2>
+          <span className={`badge badge-${client.status}`}>{client.status}</span>
+        </div>
+      </div>
+
+      <nav
+        className="workspace-tabs"
+        aria-label="Client workspace sections"
+      >
+        {WORKSPACE_SECTIONS.map((tab) => (
+          <button
+            key={tab.key}
+            type="button"
+            className={`workspace-tab-btn${
+              normalizedSection === tab.key ? ' active' : ''
+            }`}
+            aria-current={normalizedSection === tab.key ? 'page' : undefined}
+            onClick={() => handleTabClick(tab.key)}
+          >
+            {tab.label}
+          </button>
+        ))}
+      </nav>
+
+      {normalizedSection === 'notes' ? (
+        <ClientNotesTab
+          clientId={client.id}
+          user={user}
+          onDirtyChange={setHasUnsavedChanges}
+        />
+      ) : (
+        <ClientTasksView
+          client={client}
+          user={user}
+          embedded
+          onBack={handleBack}
+        />
+      )}
+    </section>
+  );
+}

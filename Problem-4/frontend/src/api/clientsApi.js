@@ -28,6 +28,10 @@ export function fetchArchivedClients({
   return apiRequest(`/clients/archived?${params.toString()}`);
 }
 
+export function fetchClientById(clientId) {
+  return apiRequest(`/clients/${clientId}`);
+}
+
 export function createClient(payload) {
   return apiRequest('/clients', {
     method: 'POST',

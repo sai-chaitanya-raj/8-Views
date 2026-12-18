@@ -20,7 +20,13 @@ const STATUS_LABELS = {
   done: 'Done',
 };
 
-export default function ClientTasksView({ client, onBack, user }) {
+export default function ClientTasksView({
+  client,
+  onBack,
+  user,
+  embedded = false,
+  onDirtyChange,
+}) {
   const canCreateTask = hasPermission(user, PERMISSION_KEYS.TASK_CREATE);
   const canAssignTasks = hasPermission(user, PERMISSION_KEYS.TASK_ASSIGN);
   const canManageDependencies = hasPermission(
@@ -61,6 +67,12 @@ export default function ClientTasksView({ client, onBack, user }) {
   useEffect(() => {
     loadTasks();
   }, [loadTasks]);
+
+  useEffect(() => {
+    const dirty = Boolean(title.trim() || dueDate || assignedTo);
+    onDirtyChange?.(dirty);
+    return () => onDirtyChange?.(false);
+  }, [title, dueDate, assignedTo, onDirtyChange]);
 
   useEffect(() => {
     if (!canAssignTasks) return;
@@ -173,28 +185,30 @@ export default function ClientTasksView({ client, onBack, user }) {
   const userNameById = new Map(agencyUsers.map((u) => [u.id, u.name]));
 
   return (
-    <section className="page-section">
-      <div className="section-header">
-        <div>
-          <button
-            type="button"
-            className="btn-secondary"
-            onClick={onBack}
-            style={{ marginBottom: '0.75rem' }}
-          >
-            ← Back to Clients
-          </button>
-          <div className="client-title-row">
-            <h1>{client.name}</h1>
-            <span className={`badge badge-${client.status}`}>
-              {client.status}
-            </span>
+    <section className={embedded ? 'workspace-tab-panel' : 'page-section'}>
+      {!embedded && (
+        <div className="section-header">
+          <div>
+            <button
+              type="button"
+              className="btn-secondary"
+              onClick={onBack}
+              style={{ marginBottom: '0.75rem' }}
+            >
+              ← Back to Clients
+            </button>
+            <div className="client-title-row">
+              <h1>{client.name}</h1>
+              <span className={`badge badge-${client.status}`}>
+                {client.status}
+              </span>
+            </div>
+            <p className="subtitle">
+              Manage tasks and prerequisites for {client.name}.
+            </p>
           </div>
-          <p className="subtitle">
-            Manage tasks and prerequisites for {client.name}.
-          </p>
         </div>
-      </div>
+      )}
 
       {canManageTasks && (
         <form onSubmit={handleCreateTask} className="inline-form-card">
