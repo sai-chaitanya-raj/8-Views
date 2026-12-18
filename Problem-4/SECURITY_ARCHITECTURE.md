@@ -98,3 +98,14 @@
   - **Admin Overview (`GET /api/v1/analytics/agency`)**: Requires `ANALYTICS_AGENCY_READ` (`ADMIN` only); non-admin roles receive `403`.
   - **Scoped Reporting (`/analytics/performance`, `/departments`, `/teams`, `/employees`, `/clients`)**: `MANAGER` access is scoped by `team_managers`, active `team_memberships`, and `agency_memberships` reporting subtrees while strictly intersecting accessible clients; `EMPLOYEE` access is restricted to self-only employee analytics and permitted team/client views; `VIEWER` cannot query individual employee analytics (`403`) or admin overview (`403`).
   - **Data Accuracy**: Archived clients (`archived_at IS NOT NULL`), suspended memberships, and inactive teams are excluded from active counts; PostgreSQL queries deduplicate by `COUNT(DISTINCT tasks.id)` and compute `avgCompletionHours` solely from verified `TASK_COMPLETED` `activity_logs` timestamps (`null` when unavailable).
+
+---
+
+## 11. Graph Phases 1 & 2 — Agency Relationship Explorer & Organization Graph
+
+- **Authentication & Route Protection**: All `/api/v1/graph/*` endpoints enforce `authenticate`, `requireVerifiedEmail`, and `authorizePermissions(PERMISSION_KEYS.GRAPH_READ)` (`ADMIN`, `MANAGER`, `EMPLOYEE`, `VIEWER`), rejecting unauthenticated (`401`), unverified, or unauthorized callers (`403`) while strictly scoping every Prisma query by `req.user.agencyId`.
+- **Distinct Organization Relationships**: Organization graph edges keep distinct semantics (`contains_department`, `contains_team`, `belongs_to_team`, `manages_team`, `reports_to`) and preserve the separation between application security roles (`ADMIN`/`MANAGER`/`EMPLOYEE`/`VIEWER`) and organizational `job_title`.
+- **Role-Based Visibility & Privacy**:
+  - `ADMIN`, `MANAGER`, and `VIEWER` can inspect agency departments, teams, active memberships, managers, and reporting lines; inactive/suspended memberships (`status=INACTIVE` or `ALL`) are restricted to `ADMIN`, `MANAGER`, and `VIEWER` (forced to active-only and restricted fields for `EMPLOYEE`).
+  - `EMPLOYEE` visibility is scoped strictly to their own record, direct reporting manager, reporting chain peers/subordinates inside their authorized scope, teammates and managers of teams they actively belong to, and active agency departments/teams. Privileged query filters (`role`, non-`ACTIVE` `status`) and sensitive fields such as email addresses are stripped/blocked for `EMPLOYEE` callers (`403` when targeting unauthorized employees).
+- **Graph Safety & Bounded Queries**: Typed ID parsing (`parseGraphNodeId`) prevents cross-entity ID collisions; `orgGraphOverviewQuerySchema` and `orgExpandQuerySchema` enforce bounded caps (`max_nodes <= 100`, `max_edges <= 200`, `limit <= 50`) and explicit field selection without creating any secondary graph database or bypassing PostgreSQL tenant constraints.

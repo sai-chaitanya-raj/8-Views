@@ -269,6 +269,16 @@ Set `EMAIL_PROVIDER=brevo`, `BREVO_API_KEY=<your-brevo-v3-api-key>`, `EMAIL_FROM
 
 ---
 
+## 17C. Agency Relationship Explorer & Organization Graph (Graph Phases 1 & 2)
+
+- `GET /api/v1/graph/organization/overview`: Returns a bounded, deterministic organization overview (`agency`, `department`, `team`, plus matching `employee` nodes when searching/filtering by `search`, `job_title`, `role`, `team_id`, or `entity_types`). Supports `department_id`, `team_id`, `job_title`, `role`, `status` (`ACTIVE`/`INACTIVE`/`ALL`), `include_teams`, `max_nodes`, `max_edges`, `page`, and `limit`.
+- `GET /api/v1/graph/organization/departments/:departmentId/expand`: Progressively expands an agency department into its teams (`contains_team`), active team managers (`manages_team`), and authorized employees (`belongs_to_team`, `reports_to`).
+- `GET /api/v1/graph/organization/teams/:teamId/expand`: Progressively expands a team into its parent department (`contains_team`), team managers (`manages_team`), team members (`belongs_to_team`), and authorized reporting lines (`reports_to`).
+- `GET /api/v1/graph/organization/employees/:userId/expand`: Progressively expands an employee's reporting manager (`reports_to`), direct reports (`reports_to`), team memberships (`belongs_to_team`), managed teams (`manages_team`), and parent departments (`contains_team`).
+- `GET /api/v1/graph/overview`, `GET /api/v1/graph/nodes/:nodeId`, `GET /api/v1/graph/nodes/:nodeId/neighbors`, and `GET /api/v1/graph/nodes/:nodeId/details`: Phase 1 graph endpoints and entity-specific metadata inspection using stable typed graph IDs (`agency:<id>`, `department:<id>`, `team:<id>`, `employee:<id>`).
+
+---
+
 ## 18. Common Troubleshooting
 
 - **Port `3000` or `5000` already in use:** Change `FRONTEND_PORT` or `BACKEND_PORT` in `Problem-4/.env` (and update `CORS_ORIGIN` to match `http://localhost:<FRONTEND_PORT>`), then run `docker compose up -d`.
