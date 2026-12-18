@@ -25,8 +25,9 @@ model clients {
   archived_at DateTime? @db.Timestamptz(6)
   created_at  DateTime  @default(now()) @db.Timestamptz(6)
   updated_at  DateTime  @default(now()) @db.Timestamptz(6)
-  agencies    agencies  @relation(fields: [agency_id], references: [id], onUpdate: NoAction, map: "fk_clients_agency")
-  tasks       tasks[]
+  agencies     agencies       @relation(fields: [agency_id], references: [id], onUpdate: NoAction, map: "fk_clients_agency")
+  tasks        tasks[]
+  client_notes client_notes[]
 
   @@unique([id, agency_id], map: "uq_clients_id_agency")
   @@index([agency_id, status], map: "idx_clients_agency_status")
@@ -88,6 +89,7 @@ model users {
   sessions                                 sessions[]
   password_reset_tokens                    password_reset_tokens[]
   email_verification_tokens                email_verification_tokens[]
+  client_notes                             client_notes[]
 
   @@unique([agency_id, email], map: "uq_users_agency_email")
   @@unique([id, agency_id], map: "uq_users_id_agency")
@@ -168,4 +170,19 @@ model security_events {
 
   @@index([agency_id, created_at], map: "idx_security_events_agency_created")
   @@index([event_type, created_at], map: "idx_security_events_type_created")
+}
+
+model client_notes {
+  id         BigInt   @id @default(autoincrement())
+  agency_id  BigInt
+  client_id  BigInt
+  author_id  BigInt
+  content    String
+  created_at DateTime @default(now()) @db.Timestamptz(6)
+  updated_at DateTime @default(now()) @db.Timestamptz(6)
+  clients    clients  @relation(fields: [client_id, agency_id], references: [id, agency_id], onUpdate: NoAction, map: "fk_client_notes_client")
+  users      users    @relation(fields: [author_id, agency_id], references: [id, agency_id], onUpdate: NoAction, map: "fk_client_notes_author")
+
+  @@unique([id, agency_id], map: "uq_client_notes_id_agency")
+  @@index([agency_id, client_id, created_at(sort: Desc), id(sort: Desc)], map: "idx_client_notes_agency_client_created")
 }
