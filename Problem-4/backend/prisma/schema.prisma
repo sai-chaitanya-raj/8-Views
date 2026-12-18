@@ -13,6 +13,7 @@ model agencies {
   clients            clients[]
   users              users[]
   agency_memberships agency_memberships[]
+  activity_logs      activity_logs[]
 }
 
 model clients {
@@ -25,9 +26,10 @@ model clients {
   archived_at DateTime? @db.Timestamptz(6)
   created_at  DateTime  @default(now()) @db.Timestamptz(6)
   updated_at  DateTime  @default(now()) @db.Timestamptz(6)
-  agencies     agencies       @relation(fields: [agency_id], references: [id], onUpdate: NoAction, map: "fk_clients_agency")
-  tasks        tasks[]
-  client_notes client_notes[]
+  agencies      agencies        @relation(fields: [agency_id], references: [id], onUpdate: NoAction, map: "fk_clients_agency")
+  tasks         tasks[]
+  client_notes  client_notes[]
+  activity_logs activity_logs[]
 
   @@unique([id, agency_id], map: "uq_clients_id_agency")
   @@index([agency_id, status], map: "idx_clients_agency_status")
@@ -90,6 +92,7 @@ model users {
   password_reset_tokens                    password_reset_tokens[]
   email_verification_tokens                email_verification_tokens[]
   client_notes                             client_notes[]
+  activity_logs                            activity_logs[]
 
   @@unique([agency_id, email], map: "uq_users_agency_email")
   @@unique([id, agency_id], map: "uq_users_id_agency")
@@ -185,4 +188,25 @@ model client_notes {
 
   @@unique([id, agency_id], map: "uq_client_notes_id_agency")
   @@index([agency_id, client_id, created_at(sort: Desc), id(sort: Desc)], map: "idx_client_notes_agency_client_created")
+}
+
+model activity_logs {
+  id          BigInt   @id @default(autoincrement())
+  agency_id   BigInt
+  client_id   BigInt
+  actor_id    BigInt?
+  actor_name  String?  @db.VarChar(150)
+  action      String   @db.VarChar(64)
+  category    String   @db.VarChar(20)
+  entity_type String   @db.VarChar(32)
+  entity_id   BigInt?
+  description String   @db.VarChar(500)
+  metadata    Json?
+  created_at  DateTime @default(now()) @db.Timestamptz(6)
+  agencies    agencies @relation(fields: [agency_id], references: [id], onUpdate: NoAction, map: "fk_activity_logs_agency")
+  clients     clients  @relation(fields: [client_id, agency_id], references: [id, agency_id], onUpdate: NoAction, map: "fk_activity_logs_client")
+  users       users?   @relation(fields: [actor_id, agency_id], references: [id, agency_id], onUpdate: NoAction, map: "fk_activity_logs_actor")
+
+  @@index([agency_id, client_id, created_at(sort: Desc), id(sort: Desc)], map: "idx_activity_logs_agency_client_created")
+  @@index([agency_id, client_id, category, created_at(sort: Desc), id(sort: Desc)], map: "idx_activity_logs_agency_client_category_created")
 }
