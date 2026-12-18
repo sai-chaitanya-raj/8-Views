@@ -3,6 +3,7 @@ import { render, screen, waitFor, fireEvent } from '@testing-library/react';
 import ClientNotesTab from '../components/ClientNotesTab';
 import ClientActivityTab from '../components/ClientActivityTab';
 import ClientOverviewTab from '../components/ClientOverviewTab';
+import ClientWorkspacePage from '../components/ClientWorkspacePage';
 import App from '../App';
 import { setAccessToken } from '../api/apiClient';
 
@@ -492,5 +493,108 @@ describe('Client Notes UI, Permissions, Sorting, Concurrency & Deep Links', () =
     expect(onNavigateSection).toHaveBeenCalledWith('tasks');
     fireEvent.click(screen.getByRole('button', { name: /View Full Timeline/i }));
     expect(onNavigateSection).toHaveBeenCalledWith('activity');
+  });
+
+  test('navigates between Overview | Tasks | Notes | Activity tabs and confirms before discarding unsaved note drafts', async () => {
+    globalThis.fetch = vi.fn((url) => {
+      if (url.includes('/overview')) {
+        return mockJsonResponse(200, {
+          success: true,
+          data: {
+            client: { id: '7', name: 'Horizon Tech Corp', status: 'active' },
+            statistics: {
+              total: 0,
+              completed: 0,
+              pending: 0,
+              inProgress: 0,
+              overdue: 0,
+              completionPercentage: 0,
+            },
+            upcomingDeadlines: [],
+            recentActivity: [],
+          },
+        });
+      }
+      if (url.includes('/notes')) {
+        return mockJsonResponse(200, {
+          success: true,
+          count: 0,
+          pagination: {
+            total: 0,
+            page: 1,
+            limit: 10,
+            totalPages: 1,
+            hasNext: false,
+            hasPrev: false,
+          },
+          data: [],
+        });
+      }
+      if (url.includes('/activity')) {
+        return mockJsonResponse(200, {
+          success: true,
+          count: 0,
+          pagination: {
+            total: 0,
+            page: 1,
+            limit: 15,
+            totalPages: 1,
+            hasNext: false,
+            hasPrev: false,
+          },
+          data: [],
+        });
+      }
+      return mockJsonResponse(200, { success: true, data: [] });
+    });
+
+    const onSelectSection = vi.fn();
+    const { rerender } = render(
+      <ClientWorkspacePage
+        client={{ id: '7', name: 'Horizon Tech Corp', status: 'active' }}
+        user={ADMIN_USER}
+        activeSection="overview"
+        onSelectSection={onSelectSection}
+        onBack={vi.fn()}
+      />
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText('Task Completion Progress')).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Notes' }));
+    expect(onSelectSection).toHaveBeenCalledWith('notes');
+
+    rerender(
+      <ClientWorkspacePage
+        client={{ id: '7', name: 'Horizon Tech Corp', status: 'active' }}
+        user={ADMIN_USER}
+        activeSection="notes"
+        onSelectSection={onSelectSection}
+        onBack={vi.fn()}
+      />
+    );
+
+    await waitFor(() => {
+      expect(
+        screen.getByRole('button', { name: '+ Add Note' })
+      ).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: '+ Add Note' }));
+    fireEvent.change(
+      screen.getByPlaceholderText(/Record key client requirements/i),
+      { target: { value: 'Unsaved note text' } }
+    );
+
+    const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    fireEvent.click(screen.getByRole('button', { name: 'Activity' }));
+    expect(confirmSpy).toHaveBeenCalledTimes(1);
+    expect(onSelectSection).not.toHaveBeenCalledWith('activity');
+
+    confirmSpy.mockReturnValue(true);
+    fireEvent.click(screen.getByRole('button', { name: 'Activity' }));
+    expect(onSelectSection).toHaveBeenCalledWith('activity');
   });
 });

@@ -778,5 +778,29 @@ describe('Client Workspace: Overview Statistics, Upcoming Deadlines & Isolation'
       .get('/api/v1/clients/bad-id/overview')
       .set('Authorization', `Bearer ${adminA.token}`);
     expect(badIdRes.status).toBe(400);
+
+    const empDoneRes = await request(app)
+      .patch(`/api/v1/tasks/${statsRes.body.data.upcomingDeadlines[0].id}/status`)
+      .set('Authorization', `Bearer ${empA.token}`)
+      .send({ status: 'done' });
+    expect(empDoneRes.status).toBe(200);
+
+    const refreshedOverview = await request(app)
+      .get(`/api/v1/clients/${statsClientId}/overview`)
+      .set('Authorization', `Bearer ${adminA.token}`);
+    expect(refreshedOverview.status).toBe(200);
+    expect(refreshedOverview.body.data.statistics).toEqual({
+      total: 4,
+      completed: 2,
+      pending: 1,
+      inProgress: 1,
+      overdue: 1,
+      completionPercentage: 50,
+    });
+    expect(
+      refreshedOverview.body.data.recentActivity.some(
+        (a) => a.action === 'TASK_COMPLETED'
+      )
+    ).toBe(true);
   });
 });
