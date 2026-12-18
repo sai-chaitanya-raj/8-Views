@@ -31,6 +31,12 @@ const ACCESS_SOURCE_LABELS = {
   TASK_ASSIGNMENT: 'Task Assignment (VIEW)',
 };
 
+const normalizeMembershipStatus = (member) =>
+  String(member?.membership_status ?? member?.status ?? '').toUpperCase();
+
+const normalizeMemberRole = (member) =>
+  String(member?.role || '').toUpperCase();
+
 export default function ClientAccessTab({ client, user, onClientUpdated }) {
   const [ownerInfo, setOwnerInfo] = useState(null);
   const [myAccess, setMyAccess] = useState(null);
@@ -91,7 +97,12 @@ export default function ClientAccessTab({ client, user, onClientUpdated }) {
           setMyAccess(myAccessRes?.data || null);
           setMemberships(accessRes?.data || []);
           setClientTeams(teamsRes?.data || []);
-          setAgencyUsers(usersRes?.data || []);
+          const rawUsers = Array.isArray(usersRes?.data)
+            ? usersRes.data
+            : Array.isArray(usersRes)
+            ? usersRes
+            : [];
+          setAgencyUsers(rawUsers);
           setAgencyTeams(orgTeamsRes?.data || []);
           setError('');
         }
@@ -291,10 +302,12 @@ export default function ClientAccessTab({ client, user, onClientUpdated }) {
     );
   }
 
-  const eligibleOwnerUsers = agencyUsers.filter(
-    (u) => u.status === 'ACTIVE' && u.role !== 'VIEWER'
+  const activeUsers = agencyUsers.filter(
+    (u) => normalizeMembershipStatus(u) === 'ACTIVE'
   );
-  const activeUsers = agencyUsers.filter((u) => u.status === 'ACTIVE');
+  const eligibleOwnerUsers = activeUsers.filter(
+    (u) => normalizeMemberRole(u) !== 'VIEWER'
+  );
   const assignedTeamIds = new Set(clientTeams.map((t) => t.team_id));
   const unassignedActiveTeams = agencyTeams.filter(
     (t) => t.status === 'ACTIVE' && !assignedTeamIds.has(t.id)
@@ -377,29 +390,37 @@ export default function ClientAccessTab({ client, user, onClientUpdated }) {
         )}
 
         {canManageOwnership && canReadAgencyUsers && (
-          <form className="inline-action-row" onSubmit={handleAssignOwner}>
-            <select
-              className="status-select"
-              aria-label="Select primary client owner"
-              value={selectedOwnerId}
-              onChange={(e) => setSelectedOwnerId(e.target.value)}
-            >
-              <option value="">Select primary owner...</option>
-              {eligibleOwnerUsers.map((member) => (
-                <option key={member.id} value={member.id}>
-                  {member.name} ({member.role}
-                  {member.job_title ? ` · ${member.job_title}` : ''})
-                </option>
-              ))}
-            </select>
-            <button
-              type="submit"
-              className="btn-primary btn-sm"
-              disabled={submitting || !selectedOwnerId}
-            >
-              {owner ? 'Change Owner' : 'Assign Owner'}
-            </button>
-          </form>
+          <>
+            <form className="inline-action-row" onSubmit={handleAssignOwner}>
+              <select
+                className="status-select"
+                aria-label="Select primary client owner"
+                value={selectedOwnerId}
+                onChange={(e) => setSelectedOwnerId(e.target.value)}
+                disabled={eligibleOwnerUsers.length === 0 || submitting}
+              >
+                <option value="">Select primary owner...</option>
+                {eligibleOwnerUsers.map((member) => (
+                  <option key={member.id} value={member.id}>
+                    {member.name} ({member.role}
+                    {member.job_title ? ` · ${member.job_title}` : ''})
+                  </option>
+                ))}
+              </select>
+              <button
+                type="submit"
+                className="btn-primary btn-sm"
+                disabled={submitting || !selectedOwnerId}
+              >
+                {owner ? 'Change Owner' : 'Assign Owner'}
+              </button>
+            </form>
+            {eligibleOwnerUsers.length === 0 && (
+              <p className="muted">
+                No active non-viewer agency members are available to assign as primary owner.
+              </p>
+            )}
+          </>
         )}
       </section>
 

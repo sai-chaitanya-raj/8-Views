@@ -110,19 +110,28 @@ describe('Phase 5 Client Ownership & Access Workspace UI', () => {
       ],
     });
     authApi.fetchAgencyUsers.mockResolvedValue({
+      success: true,
+      count: 2,
       data: [
         {
           id: '2',
+          agency_id: '1',
           name: 'Account Lead Bob',
+          email: 'bob@agency.test',
           role: 'EMPLOYEE',
-          status: 'ACTIVE',
+          membership_status: 'ACTIVE',
           job_title: 'Account Manager',
+          email_verified: true,
         },
         {
           id: '6',
+          agency_id: '1',
           name: 'Dev Dan',
+          email: 'dan@agency.test',
           role: 'EMPLOYEE',
-          status: 'ACTIVE',
+          membership_status: 'ACTIVE',
+          job_title: null,
+          email_verified: false,
         },
       ],
     });
@@ -205,5 +214,141 @@ describe('Phase 5 Client Ownership & Access Workspace UI', () => {
     clientsApi.fetchClientOwner.mockRejectedValueOnce(new Error('Network down'));
     rerender(<ClientAccessTab client={{ ...client, id: '99' }} user={adminUser} />);
     expect(await screen.findByRole('alert')).toHaveTextContent('Network down');
+  });
+
+  test('populates Primary Client Owner dropdown from { success, count, data } using membership_status regardless of email_verified', async () => {
+    authApi.fetchAgencyUsers.mockResolvedValue({
+      success: true,
+      count: 5,
+      data: [
+        {
+          id: '1',
+          agency_id: '1',
+          name: 'Raj Boss',
+          email: 'raj@agency.test',
+          role: 'ADMIN',
+          membership_status: 'ACTIVE',
+          job_title: 'CEO',
+          email_verified: true,
+        },
+        {
+          id: '2',
+          agency_id: '1',
+          name: 'Atelier Lead',
+          email: 'atelier@agency.test',
+          role: 'MANAGER',
+          membership_status: 'ACTIVE',
+          job_title: 'Project Lead',
+          email_verified: false,
+        },
+        {
+          id: '3',
+          agency_id: '1',
+          name: 'Abhishek Dev',
+          email: 'abhi@agency.test',
+          role: 'EMPLOYEE',
+          membership_status: 'ACTIVE',
+          job_title: 'Engineer',
+          email_verified: false,
+        },
+        {
+          id: '4',
+          agency_id: '1',
+          name: 'Viewer Vera',
+          email: 'vera@agency.test',
+          role: 'VIEWER',
+          membership_status: 'ACTIVE',
+          job_title: 'Observer',
+          email_verified: true,
+        },
+        {
+          id: '5',
+          agency_id: '1',
+          name: 'Suspended Sam',
+          email: 'sam@agency.test',
+          role: 'MANAGER',
+          membership_status: 'SUSPENDED',
+          job_title: 'Former Lead',
+          email_verified: true,
+        },
+      ],
+    });
+    clientsApi.setClientOwner.mockResolvedValue({
+      data: { client: { id: '10', owner_user_id: '2' } },
+    });
+
+    render(<ClientAccessTab client={client} user={adminUser} />);
+
+    const ownerSelect = await screen.findByLabelText('Select primary client owner');
+    const optionTexts = Array.from(ownerSelect.querySelectorAll('option')).map(
+      (o) => o.textContent
+    );
+
+    expect(optionTexts).toEqual([
+      'Select primary owner...',
+      'Raj Boss (ADMIN · CEO)',
+      'Atelier Lead (MANAGER · Project Lead)',
+      'Abhishek Dev (EMPLOYEE · Engineer)',
+    ]);
+    expect(optionTexts.some((t) => t.includes('Viewer Vera'))).toBe(false);
+    expect(optionTexts.some((t) => t.includes('Suspended Sam'))).toBe(false);
+
+    fireEvent.change(ownerSelect, { target: { value: '2' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Change Owner' }));
+
+    await waitFor(() => {
+      expect(clientsApi.setClientOwner).toHaveBeenCalledWith('10', '2');
+    });
+  });
+
+  test('handles loading, empty eligible owners, and fetchAgencyUsers API error recovery', async () => {
+    let resolveUsers;
+    authApi.fetchAgencyUsers.mockReturnValueOnce(
+      new Promise((resolve) => {
+        resolveUsers = resolve;
+      })
+    );
+
+    render(<ClientAccessTab client={client} user={adminUser} />);
+    expect(
+      screen.getByText('Loading client ownership and access...')
+    ).toBeInTheDocument();
+
+    resolveUsers({
+      success: true,
+      count: 2,
+      data: [
+        {
+          id: '4',
+          name: 'Viewer Only',
+          role: 'VIEWER',
+          membership_status: 'ACTIVE',
+          email_verified: true,
+        },
+        {
+          id: '5',
+          name: 'Suspended Lead',
+          role: 'MANAGER',
+          membership_status: 'SUSPENDED',
+          email_verified: true,
+        },
+      ],
+    });
+
+    const ownerSelect = await screen.findByLabelText('Select primary client owner');
+    expect(ownerSelect).toBeDisabled();
+    expect(
+      screen.getByText(
+        'No active non-viewer agency members are available to assign as primary owner.'
+      )
+    ).toBeInTheDocument();
+
+    authApi.fetchAgencyUsers.mockRejectedValueOnce(
+      new Error('Failed to load agency members')
+    );
+    render(<ClientAccessTab client={{ ...client, id: '11' }} user={adminUser} />);
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Failed to load agency members'
+    );
   });
 });
